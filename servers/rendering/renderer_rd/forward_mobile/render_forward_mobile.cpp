@@ -2755,12 +2755,31 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 
 			size_t push_constant_size = 0;
 			if (pipeline_key.ubershader) {
-				push_constant_size = sizeof(SceneState::PushConstant);
+				push_constant_size = offsetof(SceneState::PushConstant, ubershader) + sizeof(SceneState::PushConstantUbershader);
 				push_constant.ubershader.specialization = pipeline_specialization;
 				push_constant.ubershader.constants = {};
 				push_constant.ubershader.constants.cull_mode = cull_mode;
 			} else {
-				push_constant_size = sizeof(SceneState::PushConstant) - sizeof(SceneState::PushConstantUbershader);
+				push_constant_size = offsetof(SceneState::PushConstant, ubershader);
+#ifndef REAL_T_IS_DOUBLE
+				push_constant_size += sizeof(SceneState::PushConstantInstance);
+				RendererRD::MaterialStorage::store_transform_transposed_3x4(inst->store_transform_cache ? inst->transform : Transform3D(), push_constant.instance.transform);
+				AABB surface_aabb = AABB(Vector3(), Vector3(1.0, 1.0, 1.0));
+				Vector4 uv_scale;
+				if (mesh_storage->mesh_surface_get_format(surf->surface) & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES) {
+					surface_aabb = mesh_storage->mesh_surface_get_aabb(surf->surface);
+					uv_scale = mesh_storage->mesh_surface_get_uv_scale(surf->surface);
+				}
+				for (int j = 0; j < 3; j++) {
+					push_constant.instance.compressed_aabb_position[j] = surface_aabb.position[j];
+					push_constant.instance.compressed_aabb_size[j] = surface_aabb.size[j];
+				}
+				for (int j = 0; j < 4; j++) {
+					push_constant.instance.uv_scale[j] = uv_scale[j];
+				}
+				push_constant.instance.flags = inst->flags_cache;
+				push_constant.instance.layer_mask = inst->layer_mask;
+#endif
 			}
 
 			RD::get_singleton()->draw_list_set_push_constant(draw_list, &push_constant, push_constant_size);

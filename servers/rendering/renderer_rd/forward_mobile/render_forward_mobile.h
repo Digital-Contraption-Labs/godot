@@ -210,12 +210,25 @@ private:
 			SceneShaderForwardMobile::UbershaderConstants constants;
 		};
 
+		// What every vertex and most pixels need of InstanceData, sent with the draw when the shader is specialized.
+		struct PushConstantInstance {
+			float transform[12];
+			float uv_scale[4];
+			float compressed_aabb_position[3];
+			uint32_t flags;
+			float compressed_aabb_size[3];
+			uint32_t layer_mask;
+		};
+
 		struct PushConstant {
 			uint32_t uv_offset;
 			uint32_t base_index;
 			uint32_t multimesh_motion_vectors_current_offset;
 			uint32_t multimesh_motion_vectors_previous_offset;
-			PushConstantUbershader ubershader;
+			union {
+				PushConstantUbershader ubershader;
+				PushConstantInstance instance;
+			};
 		};
 
 		struct InstanceData {

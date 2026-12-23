@@ -133,11 +133,12 @@ void light_compute(hvec3 N, hvec3 L, hvec3 V, half A, hvec3 light_color, bool is
 	uint instance_index = draw_call.instance_index;
 #else
 	uint instance_index = instance_index_interp;
+#define INSTANCE_TRANSFORM(m_index) instances.data[m_index].transform
 #endif
 
-	mat4 read_model_matrix = transpose(mat4(instances.data[instance_index].transform[0],
-			instances.data[instance_index].transform[1],
-			instances.data[instance_index].transform[2],
+	mat4 read_model_matrix = transpose(mat4(INSTANCE_TRANSFORM(instance_index)[0],
+			INSTANCE_TRANSFORM(instance_index)[1],
+			INSTANCE_TRANSFORM(instance_index)[2],
 			vec4(0.0, 0.0, 0.0, 1.0)));
 
 #undef projection_matrix
@@ -1164,11 +1165,12 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	uint instance_index = draw_call.instance_index;
 #else
 	uint instance_index = instance_index_interp;
+#define INSTANCE_TRANSFORM(m_index) instances.data[m_index].transform
 #endif
 
-	mat4 read_model_matrix = transpose(mat4(instances.data[instance_index].transform[0],
-			instances.data[instance_index].transform[1],
-			instances.data[instance_index].transform[2],
+	mat4 read_model_matrix = transpose(mat4(INSTANCE_TRANSFORM(instance_index)[0],
+			INSTANCE_TRANSFORM(instance_index)[1],
+			INSTANCE_TRANSFORM(instance_index)[2],
 			vec4(0.0, 0.0, 0.0, 1.0)));
 
 #undef projection_matrix

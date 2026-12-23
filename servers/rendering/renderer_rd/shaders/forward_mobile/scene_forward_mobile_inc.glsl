@@ -23,9 +23,35 @@ layout(push_constant, std430) uniform DrawCall {
 	uint sc_packed_1;
 	uint sc_packed_2;
 	uint uc_packed_0;
+#elif !defined(USE_DOUBLE_PRECISION)
+#define DRAW_CALL_HAS_INSTANCE
+	highp mat3x4 instance_transform;
+	highp vec4 instance_uv_scale;
+	highp vec3 instance_aabb_position;
+	uint instance_flags;
+	highp vec3 instance_aabb_size;
+	uint instance_layer_mask;
 #endif
 }
 draw_call;
+
+// The part of a draw's instance data that every vertex and most pixels need. Registers hold a push constant; the buffer is
+// read from memory, once for each group of vertices or pixels.
+#ifdef DRAW_CALL_HAS_INSTANCE
+#define INSTANCE_TRANSFORM(m_index) draw_call.instance_transform
+#define INSTANCE_UV_SCALE(m_index) draw_call.instance_uv_scale
+#define INSTANCE_AABB_POSITION(m_index) draw_call.instance_aabb_position
+#define INSTANCE_AABB_SIZE(m_index) draw_call.instance_aabb_size
+#define INSTANCE_FLAGS(m_index) draw_call.instance_flags
+#define INSTANCE_LAYER_MASK(m_index) draw_call.instance_layer_mask
+#else
+#define INSTANCE_TRANSFORM(m_index) instances.data[m_index].transform
+#define INSTANCE_UV_SCALE(m_index) instances.data[m_index].uv_scale
+#define INSTANCE_AABB_POSITION(m_index) instances.data[m_index].compressed_aabb_position_pad.xyz
+#define INSTANCE_AABB_SIZE(m_index) instances.data[m_index].compressed_aabb_size_pad.xyz
+#define INSTANCE_FLAGS(m_index) instances.data[m_index].flags
+#define INSTANCE_LAYER_MASK(m_index) instances.data[m_index].layer_mask
+#endif
 
 /* Specialization Constants */
 
