@@ -2243,39 +2243,39 @@ Error RenderingDevice::_texture_initialize(RID p_texture, uint32_t p_layer, cons
 			const uint8_t *read_ptr_mipmap = read_ptr + mipmap_offset;
 			tight_mip_size = image_total - mipmap_offset;
 
-			for (uint32_t z = 0; z < depth; z++) {
-				if (required_align > 0) {
-					uint32_t align_offset = staging_local_offset % required_align;
-					if (align_offset != 0) {
-						staging_local_offset += required_align - align_offset;
-					}
+			if (required_align > 0) {
+				uint32_t align_offset = staging_local_offset % required_align;
+				if (align_offset != 0) {
+					staging_local_offset += required_align - align_offset;
 				}
-
-				uint32_t pitch = get_compressed_image_format_pixels_shifted(texture->format, width * pixel_size * block_w);
-				uint32_t pitch_step = driver->api_trait_get(RDD::API_TRAIT_TEXTURE_DATA_ROW_PITCH_STEP);
-				pitch = STEPIFY(pitch, pitch_step);
-				uint32_t to_allocate = get_compressed_image_format_pixels_shifted(texture->format, pitch * height);
-
-				if (copy_pass) {
-					const uint8_t *read_ptr_mipmap_layer = read_ptr_mipmap + (tight_mip_size / depth) * z;
-					uint64_t staging_buffer_offset = staging_worker_offset + staging_local_offset;
-					uint8_t *write_ptr_mipmap_layer = write_ptr + staging_buffer_offset;
-					_copy_region_block_or_regular(read_ptr_mipmap_layer, write_ptr_mipmap_layer, 0, 0, width, width, height, block_w, block_h, pitch, pixel_size, block_size);
-
-					RDD::BufferTextureCopyRegion copy_region;
-					copy_region.buffer_offset = staging_buffer_offset;
-					copy_region.row_pitch = pitch;
-					copy_region.texture_subresource.aspect = texture->read_aspect_flags.has_flag(RDD::TEXTURE_ASPECT_DEPTH_BIT) ? RDD::TEXTURE_ASPECT_DEPTH : RDD::TEXTURE_ASPECT_COLOR;
-					copy_region.texture_subresource.mipmap = mm_i;
-					copy_region.texture_subresource.layer = p_layer;
-					copy_region.texture_offset = Vector3i(0, 0, z);
-					copy_region.texture_region_size = Vector3i(logic_width, logic_height, 1);
-					driver->command_copy_buffer_to_texture(transfer_worker->command_buffer, transfer_worker->staging_buffer, texture->driver_id, p_dst_layout, copy_region);
-				}
-
-				staging_local_offset += to_allocate;
 			}
 
+			uint32_t pitch = get_compressed_image_format_pixels_shifted(texture->format, width * pixel_size * block_h);
+			uint32_t pitch_step = driver->api_trait_get(RDD::API_TRAIT_TEXTURE_DATA_ROW_PITCH_STEP);
+			pitch = STEPIFY(pitch, pitch_step);
+			uint32_t depth_pitch = pitch * (height / block_h);
+			uint32_t to_allocate = depth_pitch * depth;
+
+			if (copy_pass) {
+				for (uint32_t z = 0; z < depth; z++) {
+					const uint8_t *read_ptr_mipmap_layer = read_ptr_mipmap + (tight_mip_size / depth) * z;
+					uint64_t staging_buffer_offset = staging_worker_offset + staging_local_offset + depth_pitch * z;
+					uint8_t *write_ptr_mipmap_layer = write_ptr + staging_buffer_offset;
+					_copy_region_block_or_regular(read_ptr_mipmap_layer, write_ptr_mipmap_layer, 0, 0, width, width, height, block_w, block_h, pitch, pixel_size, block_size);
+				}
+
+				RDD::BufferTextureCopyRegion copy_region;
+				copy_region.buffer_offset = staging_worker_offset + staging_local_offset;
+				copy_region.row_pitch = pitch;
+				copy_region.texture_subresource.aspect = texture->read_aspect_flags.has_flag(RDD::TEXTURE_ASPECT_DEPTH_BIT) ? RDD::TEXTURE_ASPECT_DEPTH : RDD::TEXTURE_ASPECT_COLOR;
+				copy_region.texture_subresource.mipmap = mm_i;
+				copy_region.texture_subresource.layer = p_layer;
+				copy_region.texture_offset = Vector3i(0, 0, 0);
+				copy_region.texture_region_size = Vector3i(logic_width, logic_height, depth);
+				driver->command_copy_buffer_to_texture(transfer_worker->command_buffer, transfer_worker->staging_buffer, texture->driver_id, p_dst_layout, copy_region);
+			}
+
+			staging_local_offset += to_allocate;
 			mipmap_offset = image_total;
 			logic_width = MAX(1u, logic_width >> 1);
 			logic_height = MAX(1u, logic_height >> 1);
@@ -2386,10 +2386,10 @@ Error RenderingDevice::texture_update(RID p_texture, uint32_t p_layer, const Vec
 					uint32_t region_logic_w = MIN(region_size, logic_width - x);
 					uint32_t region_logic_h = MIN(region_size, logic_height - y);
 
-					uint32_t region_pitch = get_compressed_image_format_pixels_shifted(texture->format, region_w * pixel_size * block_w);
+					uint32_t region_pitch = get_compressed_image_format_pixels_shifted(texture->format, region_w * pixel_size * block_h);
 					uint32_t pitch_step = driver->api_trait_get(RDD::API_TRAIT_TEXTURE_DATA_ROW_PITCH_STEP);
 					region_pitch = STEPIFY(region_pitch, pitch_step);
-					uint32_t to_allocate = region_pitch * region_h;
+					uint32_t to_allocate = region_pitch * (region_h / block_h);
 					uint32_t alloc_offset = 0, alloc_size = 0;
 					StagingRequiredAction required_action;
 					Error err = _staging_buffer_allocate(upload_staging_buffers, to_allocate, required_align, alloc_offset, alloc_size, required_action, false);
@@ -2908,10 +2908,10 @@ Error RenderingDevice::texture_get_data_async(RID p_texture, uint32_t p_layer, c
 
 					uint32_t region_logic_w = MIN(region_size, logic_w - x);
 					uint32_t region_logic_h = MIN(region_size, logic_h - y);
-					uint32_t region_pitch = get_compressed_image_format_pixels_shifted(tex->format, region_w * pixel_size * block_w);
+					uint32_t region_pitch = get_compressed_image_format_pixels_shifted(tex->format, region_w * pixel_size * block_h);
 					region_pitch = STEPIFY(region_pitch, pitch_step);
 
-					uint32_t to_allocate = region_pitch * region_h;
+					uint32_t to_allocate = region_pitch * (region_h / block_h);
 					Error err = _staging_buffer_allocate(download_staging_buffers, to_allocate, required_align, block_write_offset, block_write_amount, required_action, false);
 					ERR_FAIL_COND_V(err, ERR_CANT_CREATE);
 
@@ -3616,7 +3616,10 @@ RenderingDevice::FramebufferFormatID RenderingDevice::framebuffer_format_create_
 	LocalVector<RDD::AttachmentStoreOp> store_ops;
 	for (int64_t i = 0; i < p_attachments.size(); i++) {
 		load_ops.push_back(RDD::ATTACHMENT_LOAD_OP_CLEAR);
-		store_ops.push_back(RDD::ATTACHMENT_STORE_OP_STORE);
+		// Store ops don't affect render pass compatibility, but match what draw lists do by default (DONT_CARE for discardable
+		// attachments): some drivers (e.g. Mesa turnip) disable the fragment density map on a pass that stores a multisample
+		// attachment, and on every pipeline created against that pass.
+		store_ops.push_back(p_attachments[i].is_discardable ? RDD::ATTACHMENT_STORE_OP_DONT_CARE : RDD::ATTACHMENT_STORE_OP_STORE);
 	}
 
 	RDD::RenderPassID render_pass = _render_pass_create(driver, p_attachments, p_passes, load_ops, store_ops, p_view_count, vrs_method, p_vrs_attachment, vrs_texel_size, &samples); // Actions don't matter for this use case.
@@ -3637,7 +3640,7 @@ RenderingDevice::FramebufferFormatID RenderingDevice::framebuffer_format_create_
 #if PRINT_FRAMEBUFFER_FORMAT
 	print_line("FRAMEBUFFER FORMAT:", id, "ATTACHMENTS:", p_attachments.size(), "PASSES:", p_passes.size());
 	for (RD::AttachmentFormat attachment : p_attachments) {
-		print_line("FORMAT:", attachment.format, "SAMPLES:", attachment.samples, "USAGE FLAGS:", attachment.usage_flags);
+		print_line("FORMAT:", attachment.format, "SAMPLES:", attachment.samples, "USAGE FLAGS:", attachment.usage_flags, "DISCARDABLE:", attachment.is_discardable);
 	}
 #endif
 
@@ -3798,6 +3801,7 @@ RID RenderingDevice::framebuffer_create_multipass(const Vector<RID> &p_texture_a
 			af.format = texture->format;
 			af.samples = texture->samples;
 			af.usage_flags = texture->usage_flags;
+			af.is_discardable = texture->is_discardable;
 
 			_texture_make_mutable(texture, p_texture_attachments[i]);
 

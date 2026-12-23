@@ -1,12 +1,39 @@
 # Digital Contraption Labs' Godot
 
-Godot with a faster mobile renderer for standalone headsets such as the Quest 3. Only the Android library differs: projects
-keep using the official editor of the same version.
+Godot with a faster mobile renderer for standalone headsets such as the Quest 3 and the Steam Frame. Only the export
+templates differ, the Android library and the Linux ARM64 program: projects keep using the official editor of the same
+version.
 
 | Branch | What |
 |---|---|
 | `master` | Godot's own, unchanged |
 | `dcl/4.8` | `4.8-stable` and our commits, one for each change |
+
+## What is on `dcl/4.8`
+
+Four changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
+godotengine/godot.
+
+| Change | From | Godot has it |
+|---|---|---|
+| Mobile renderer: draw straight into the XR render target | ours | no |
+| OpenXR on Android: ask for plain sRGB swapchain images | ours | no |
+| Mobile renderer: send instance data in push constants | ours | no |
+| Mobile renderer: more specialized shader versions | ours | no |
+| Fix foveated rendering on Steam Frame | 124811 | no: open |
+| Don't store discardable attachments in pipeline-only render passes | 125686 | no: closed, as it was written with AI |
+| Mobile: Do not give alpha scissor surfaces a blending pipeline | 125558 | yes, for 4.9 |
+| Unlink a Dependency from its trackers in release builds too | 125562 | yes, for 4.9 |
+| Resize Vulkan pipeline cache array to the actual reported size | 125598 | yes, for 4.9 |
+| Avoid excessive copies of re-SPIRV data during shader creation | 126623 | yes, for 4.9 |
+| Fix get_cull_mode_from_cull_variant constructing an on-stack table | 126456 | yes, for 4.9 |
+| Fix Vulkan validation error when creating 3D textures | 125636 | yes, for 4.9 |
+| Fix oversized staging allocation for compressed textures | 126335 | yes, for 4.9 |
+| use correct mesh lod for shadows when scale 3d is used | 125806 | yes, for 4.9 |
+| Fix some Vulkan allocation issues | 125434 | yes, for 4.9 |
+| Avoid calling `particles_is_inactive` in GPUParticles3D to avoid RenderingServer stalls | 126047 | yes, for 4.9 |
+| Fix bugs and mismatches in object/draw call accounting | 126462 | yes, for 4.9 |
+| Fix positional shadows redrawing every frame when no better atlas slot is free | 125577 | no: open |
 
 ## Building the Android library
 
@@ -18,16 +45,57 @@ The result is `platform/android/java/lib/libs/release/arm64-v8a/libgodot_android
 Android build template installed, put it in place of `jni/arm64-v8a/libgodot_android.so` in
 `android/build/libs/release/godot-lib.template_release.aar` (a zip file), and export again.
 
+## Building the Linux ARM64 export template
+
+For the Steam Frame, which runs Linux builds on its ARM64 processor. It is built on Linux, x86-64, and WSL will do. With
+what Godot's own are built with, the result is Godot's own template to within a few kilobytes:
+
+- Godot's toolchain: `aarch64-godot-linux-gnu_sdk-buildroot.tar.bz2` of
+  [godot-2026.05.x-1](https://github.com/godotengine/buildroot/releases/tag/godot-2026.05.x-1), unpacked, with
+  `./relocate-sdk.sh` run in it once. Its `bin` goes first in `PATH`.
+- SCons 4.10.1, and AccessKit: `python misc/scripts/install_accesskit.py`.
+- `make`. GCC runs the link-time optimization through it, and on one core without it: over half an hour for four minutes.
+- `wayland-scanner` (`libwayland-bin` on Ubuntu). Without it the build has no Wayland, and says so in one line.
+
+    BUILD_NAME=dcl scons platform=linuxbsd arch=arm64 target=template_release production=yes
+
+The result is `bin/godot.linuxbsd.template_release.arm64`: about ten minutes on 20 cores the first time, and five after a
+change. A project uses it as the custom release template of a Linux preset for arm64, or in place of the program of a
+build whose pack is beside it. `BUILD_NAME` is in the first line of a game's log, "Godot Engine v4.8.stable.dcl.<commit>",
+and tells a build of ours from Godot's own.
+
+**Build it with the tag's commit as its own, while projects are exported by the official editor:**
+
+    git checkout 4.8-stable
+    git diff 4.8-stable dcl/4.8 | git apply
+    BUILD_NAME=dcl scons platform=linuxbsd arch=arm64 target=template_release production=yes
+
+A game's baked shaders are found by the commit of the engine that baked them: the key of each has that commit's hash in
+it, beside the shader's source. A template built from `dcl/4.8` as it is committed finds none of what the official editor
+baked, and compiles every shader on the headset the first time the game runs. Built as above it finds all of them but
+those whose source this branch changes, which is the mobile renderer's scene shader: that one is compiled on the headset,
+once. Nothing is compiled there once the editor is built from this branch
+too, and exports the game.
+
 ## What to know
 
 - Drawing straight into the headset's image needs MSAA and no tonemapping, glow or adjustments. With them Godot's usual way is
   used. The project setting `rendering/mobile_renderer/direct_output` turns it off.
-- The branch was tried as a whole, on Quest 3.
-- A new Godot version gets a new branch from its stable tag. Our commits are carried over, without those Godot no longer needs.
+- The branch was tried as a whole, on Quest 3, and with Godot's fourteen changes on a Steam Frame.
+- A new Godot version gets a new branch from its stable tag. Our commits are carried over, without those Godot no longer needs:
+  the table above says which those are.
+- On a Steam Frame, foveated rendering saves time only with 124811 and 125686 and the headset's own map together: the
+  project settings `xr/openxr/foveation_level` above 0 and `xr/openxr/foveation_with_subsampled_images` off. With either
+  alone a frame takes longer than with neither. Measured in one game at MSAA 2x and 1728 pixels an eye, with the map at its
+  highest level and not following the eyes, as the graphics chip's median time for a frame: 8.4 ms with Godot's own
+  template, 6.9 ms with those two changes, and 6.3 ms with all of this branch.
+- The map has to follow the eyes there (`xr/openxr/foveation_eye_tracked`, on by default). At its highest level it is
+  plainly seen when it does not, and not seen when it does.
 
 ## Sending changes to Godot
 
-The commits on `dcl/4.8` were written with AI. Godot's
+Our own commits on `dcl/4.8` were written with AI. Godot's
 [rules](https://contributing.godotengine.org/en/latest/development/contribution_rules.html) do not accept such code, so they
 must not be sent as pull requests. A commit made with AI ends with "Authored with Assistance from AI"; one without that line
-was written by a person.
+was written by a person. A commit taken from Godot's own repository keeps its author, and says which commit and which pull
+request it is.
