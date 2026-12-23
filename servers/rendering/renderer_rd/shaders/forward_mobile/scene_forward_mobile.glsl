@@ -228,12 +228,12 @@ void _unpack_vertex_attributes(vec4 p_vertex_in, vec3 p_compressed_aabb_position
 
 	// This works because the oct value (0, 1) maps onto (0, 0, -1) which encodes to (1, 1).
 	// Accordingly, if p_normal_in.z contains octahedral values, it won't equal (0, 1).
-	if (p_normal_in.z > 0.0 || p_normal_in.w < 1.0) {
+	if (sc_attributes_uncompressed() || (!sc_attributes_compressed() && (p_normal_in.z > 0.0 || p_normal_in.w < 1.0))) {
 		// Uncompressed format.
 		vec2 signed_tangent_attrib = p_normal_in.zw * 2.0 - 1.0;
 		r_tangent = oct_to_vec3(vec2(signed_tangent_attrib.x, abs(signed_tangent_attrib.y) * 2.0 - 1.0));
 		binormal_sign = sign(signed_tangent_attrib.y);
-		r_binormal = normalize(cross(r_normal, r_tangent) * binormal_sign);
+		r_binormal = cross(r_normal, r_tangent) * binormal_sign; // Of length 1 already, and normalized again after its transform.
 	} else {
 		// Compressed format.
 		float angle = p_vertex_in.w;
@@ -292,7 +292,7 @@ void vertex_shader(in vec3 vertex,
 			vec4(0.0, 0.0, 0.0, 1.0)));
 
 	mat3 model_normal_matrix;
-	if (bool(INSTANCE_FLAGS(instance_index) & INSTANCE_FLAGS_NON_UNIFORM_SCALE)) {
+	if (!sc_uniform_scale() && bool(INSTANCE_FLAGS(instance_index) & INSTANCE_FLAGS_NON_UNIFORM_SCALE)) {
 		model_normal_matrix = transpose(inverse(mat3(model_matrix)));
 	} else {
 		model_normal_matrix = mat3(model_matrix);
@@ -396,7 +396,7 @@ void vertex_shader(in vec3 vertex,
 
 	vec4 uv_scale = INSTANCE_UV_SCALE(instance_index);
 
-	if (uv_scale != vec4(0.0)) { // Compression enabled
+	if (!sc_attributes_uncompressed() && uv_scale != vec4(0.0)) { // Compression enabled
 #ifdef UV_USED
 		uv_interp = (uv_interp - 0.5) * uv_scale.xy;
 #endif
@@ -1949,6 +1949,10 @@ void main() {
 #endif
 
 #ifndef AMBIENT_LIGHT_DISABLED
+#if !defined(USE_LIGHTMAP) && !defined(CUSTOM_RADIANCE_USED) && !defined(LIGHT_CLEARCOAT_USED)
+	// Without a source of reflections there is nothing to scale.
+	if (sc_scene_use_reflection_cubemap() || sc_scene_use_reflection_color() || sc_reflection_probes(1) > 0)
+#endif
 	{
 #if defined(DIFFUSE_TOON)
 		//simplify for toon, as
@@ -2057,7 +2061,7 @@ void main() {
 	normal_bias += light_dir * half(directional_lights.data[i].shadow_bias[m_idx]); \
 	m_var.xyz += vec3(normal_bias);
 
-					if (depth_z < directional_lights.data[i].shadow_split_offsets.x) {
+					if (sc_directional_light_single_split() || depth_z < directional_lights.data[i].shadow_split_offsets.x) {
 						vec4 v = vec4(vertex, 1.0);
 
 						BIAS_FUNC(v, 0)

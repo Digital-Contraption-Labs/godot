@@ -849,6 +849,14 @@ public:
 
 		return blend_splits;
 	}
+	bool directional_shadows_have_single_split(uint32_t p_directional_light_count) const {
+		for (uint32_t i = 0; i < p_directional_light_count; i++) {
+			if (directional_lights[i].shadow_opacity > 0.001 && directional_lights[i].shadow_split_offsets[1] > 0.0) {
+				return false;
+			}
+		}
+		return true;
+	}
 	bool has_directional_shadows(const uint32_t p_directional_light_count) {
 		for (uint32_t i = 0; i < p_directional_light_count; i++) {
 			if (directional_lights[i].shadow_opacity > 0.001) {

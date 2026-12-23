@@ -255,6 +255,23 @@ half sc_luminance_multiplier() {
 	return ((sc_packed_2() >> 0) & 1U) != 0 ? half(2.0) : half(1.0);
 }
 
+// Every directional shadow has one split: nothing to choose between.
+bool sc_directional_light_single_split() {
+	return ((sc_packed_2() >> 2) & 1U) != 0;
+}
+
+bool sc_uniform_scale() {
+	return ((sc_packed_2() >> 3) & 1U) != 0;
+}
+
+bool sc_attributes_uncompressed() {
+	return ((sc_packed_2() >> 4) & 1U) != 0;
+}
+
+bool sc_attributes_compressed() {
+	return ((sc_packed_2() >> 5) & 1U) != 0;
+}
+
 bool sc_material_feedback() {
 	return ((sc_packed_2() >> 1) & 1U) != 0;
 }

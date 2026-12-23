@@ -1237,6 +1237,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 		base_specialization.use_directional_soft_shadows = p_render_data->directional_light_count > 0 ? p_render_data->directional_light_soft_shadows : false;
 		base_specialization.directional_lights = SceneShaderForwardMobile::shader_count_for(p_render_data->directional_light_count);
 		base_specialization.directional_light_blend_splits = light_storage->get_directional_light_blend_splits(p_render_data->directional_light_count);
+		base_specialization.directional_light_single_split = light_storage->directional_shadows_have_single_split(p_render_data->directional_light_count);
 
 		if (!is_environment(p_render_data->environment) || !environment_get_fog_enabled(p_render_data->environment)) {
 			base_specialization.disable_fog = true;
@@ -2574,6 +2575,13 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 			pipeline_specialization.reflection_probes = SceneShaderForwardMobile::shader_count_for(inst->reflection_probe_count);
 			pipeline_specialization.decals = inst->decals_count > 0;
 			pipeline_specialization.use_lightmap_specular = element_info.uses_lightmap_specular;
+			pipeline_specialization.uniform_scale = !inst->non_uniform_scale;
+			{
+				const uint64_t format = mesh_storage->mesh_surface_get_format(surf->surface);
+				const bool compressed = format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES;
+				pipeline_specialization.attributes_uncompressed = !compressed && (format & RSE::ARRAY_FORMAT_NORMAL) && (format & RSE::ARRAY_FORMAT_TANGENT);
+				pipeline_specialization.attributes_compressed = compressed && !inst->mesh_instance.is_valid();
+			}
 
 #ifdef DEBUG_ENABLED
 			if (unlikely(get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_LIGHTING)) {
