@@ -680,6 +680,25 @@ RID RenderSceneBuffersRD::get_color_msaa_subsampled() {
 	return create_texture_from_format(RB_SCOPE_BUFFERS, RB_TEX_COLOR_MSAA_SUBSAMPLED, tf);
 }
 
+RID RenderSceneBuffersRD::get_color_msaa_direct(bool p_subsampled) {
+	ERR_FAIL_COND_V(msaa_3d == RSE::VIEWPORT_MSAA_DISABLED, RID());
+
+	RD::TextureFormat tf;
+	tf.format = RD::DATA_FORMAT_R8G8B8A8_SRGB;
+	if (view_count > 1) {
+		tf.texture_type = RD::TEXTURE_TYPE_2D_ARRAY;
+	}
+	tf.width = internal_size.x;
+	tf.height = internal_size.y;
+	tf.array_layers = view_count;
+	tf.samples = msaa_to_samples(msaa_3d);
+	tf.usage_bits = RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RD::TEXTURE_USAGE_SAMPLING_BIT;
+	tf.is_discardable = true;
+	tf.is_subsampled = p_subsampled;
+
+	return create_texture_from_format(RB_SCOPE_BUFFERS, p_subsampled ? RB_TEX_COLOR_MSAA_DIRECT_SUBSAMPLED : RB_TEX_COLOR_MSAA_DIRECT, tf);
+}
+
 RID RenderSceneBuffersRD::get_depth_subsampled() {
 	const bool use_msaa = (msaa_3d != RSE::VIEWPORT_MSAA_DISABLED);
 
@@ -882,5 +901,5 @@ uint32_t RenderSceneBuffersRD::get_vrs_usage_bits() {
 float RenderSceneBuffersRD::get_luminance_multiplier() const {
 	// On mobile renderer when not using HDR2D we need to scale HDR values by two
 	// to fit 0-2 range color values into a UNORM buffer.
-	return (force_hdr || can_be_storage) ? 1.0 : 2.0;
+	return (force_hdr || can_be_storage || direct_output) ? 1.0 : 2.0;
 }

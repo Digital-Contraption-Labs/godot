@@ -263,6 +263,29 @@ RID RenderForwardMobile::RenderBufferDataForwardMobile::get_color_fbs(Framebuffe
 
 	RID vrs_texture = get_vrs_texture();
 
+	if (p_config_type == FB_CONFIG_RENDER_DIRECT) {
+		RID target = texture_storage->render_target_get_rd_texture_srgb(render_buffers->get_render_target());
+		ERR_FAIL_COND_V(target.is_null() || !use_msaa, RID());
+
+		bool subsampled = vrs_texture.is_valid() && texture_storage->render_target_is_subsampled_enabled(render_buffers->get_render_target());
+		Vector<RID> direct_textures;
+		direct_textures.push_back(render_buffers->get_color_msaa_direct(subsampled));
+		direct_textures.push_back(subsampled ? render_buffers->get_depth_msaa_subsampled() : render_buffers->get_depth_msaa());
+		if (vrs_texture.is_valid()) {
+			direct_textures.push_back(vrs_texture);
+		}
+
+		RD::FramebufferPass pass;
+		pass.color_attachments.push_back(0);
+		pass.depth_attachment = 1;
+		pass.resolve_attachments.push_back(direct_textures.size());
+		direct_textures.push_back(target);
+
+		Vector<RD::FramebufferPass> direct_passes;
+		direct_passes.push_back(pass);
+		return FramebufferCacheRD::get_singleton()->get_cache_multipass(direct_textures, direct_passes, view_count);
+	}
+
 	Vector<RID> textures;
 	int color_buffer_id = 0;
 	int depth_buffer_id = 1;
@@ -913,6 +936,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 	bool reverse_cull = p_render_data->scene_data->cam_transform.basis.determinant() < 0;
 	bool merge_transparent_pass = true; // If true: we can do our transparent pass in the same pass as our opaque pass.
 	bool using_subpass_post_process = true; // If true: we can do our post processing in a subpass
+	bool using_direct_output = false; // If true: there is no post processing, the scene goes into the render target itself
 	RendererRD::MaterialStorage::Samplers samplers;
 	bool hdr_render_target = false;
 
@@ -1035,7 +1059,20 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 			resolve_depth_buffer = true;
 		}
 
-		if (using_subpass_post_process) {
+		// Nothing for the post process to do but to convert to sRGB, which the hardware does while it writes: draw into the
+		// render target itself. Saves a 10 bit buffer, its trip to memory and back, and a pass over every pixel.
+		if (using_subpass_post_process && use_msaa && !resolve_depth_buffer && rb->get_view_count() > 1 && !rb->get_use_debanding() &&
+				get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLED && GLOBAL_GET_CACHED(bool, "rendering/mobile_renderer/direct_output") &&
+				!texture_storage->render_target_is_using_hdr(render_target) && texture_storage->render_target_get_rd_texture_srgb(render_target).is_valid()) {
+			RID env = p_render_data->environment;
+			using_direct_output = env.is_null() || (environment_get_tone_mapper(env) == RSE::ENV_TONE_MAPPER_LINEAR && Math::is_equal_approx(environment_get_exposure(env), 1.0f) && !environment_get_adjustments_enabled(env));
+		}
+		rb->set_direct_output(using_direct_output);
+
+		if (using_direct_output) {
+			framebuffer = rb_data->get_color_fbs(RenderBufferDataForwardMobile::FB_CONFIG_RENDER_DIRECT);
+			global_pipeline_data_required.use_subpass_post_pass = true;
+		} else if (using_subpass_post_process) {
 			// We can do all in one go.
 			framebuffer = rb_data->get_color_fbs(RenderBufferDataForwardMobile::FB_CONFIG_RENDER_AND_POST_PASS, resolve_depth_buffer && supports_depth_resolve);
 			global_pipeline_data_required.use_subpass_post_pass = true;
@@ -1289,7 +1326,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 				if (use_msaa) {
 					c.push_back(clear_color * inverse_luminance_multiplier); // Our resolve buffer.
 				}
-				if (using_subpass_post_process) {
+				if (using_subpass_post_process && !using_direct_output) {
 					c.push_back(Color()); // Our 2D buffer we're copying into.
 				}
 			}
@@ -1347,7 +1384,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 			}
 
 			// blit to tonemap
-			if (rb_data.is_valid() && using_subpass_post_process) {
+			if (rb_data.is_valid() && using_subpass_post_process && !using_direct_output) {
 				_post_process_subpass(p_render_data->render_buffers->get_internal_texture(), framebuffer, p_render_data);
 			}
 

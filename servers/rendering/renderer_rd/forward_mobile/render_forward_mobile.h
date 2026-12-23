@@ -84,6 +84,7 @@ private:
 		enum FramebufferConfigType {
 			FB_CONFIG_RENDER_PASS, // Single pass framebuffer for normal rendering.
 			FB_CONFIG_RENDER_AND_POST_PASS, // Two subpasses, one for normal rendering, one for post processing.
+			FB_CONFIG_RENDER_DIRECT, // Single pass, MSAA resolved into an sRGB view of the render target: nothing left to convert.
 			FB_CONFIG_MAX
 		};
 

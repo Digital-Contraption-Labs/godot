@@ -4924,6 +4924,39 @@ RID TextureStorage::render_target_get_rd_texture(RID p_render_target) {
 	}
 }
 
+bool TextureStorage::render_target_is_srgb(RID p_render_target) const {
+	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
+	ERR_FAIL_NULL_V(rt, false);
+
+	if (rt->overridden.color.is_null()) {
+		return false;
+	}
+	const RD::DataFormat format = RD::get_singleton()->texture_get_format(rt->overridden.color).format;
+	return format == RD::DATA_FORMAT_R8G8B8A8_SRGB || format == RD::DATA_FORMAT_B8G8R8A8_SRGB;
+}
+
+RID TextureStorage::render_target_get_rd_texture_srgb(RID p_render_target) {
+	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
+	ERR_FAIL_NULL_V(rt, RID());
+
+	if (render_target_is_srgb(p_render_target)) {
+		return rt->overridden.color;
+	}
+	RID color = rt->overridden.color;
+	if (color.is_null() || RD::get_singleton()->texture_get_format(color).format != RD::DATA_FORMAT_R8G8B8A8_UNORM) {
+		return RID();
+	}
+	RID *found = rt->overridden.srgb_views.getptr(color);
+	if (found && RD::get_singleton()->texture_is_valid(*found)) {
+		return *found;
+	}
+	RD::TextureView view;
+	view.format_override = RD::DATA_FORMAT_R8G8B8A8_SRGB;
+	RID srgb = RD::get_singleton()->texture_create_shared(view, color);
+	rt->overridden.srgb_views[color] = srgb;
+	return srgb;
+}
+
 RID TextureStorage::render_target_get_rd_texture_slice(RID p_render_target, uint32_t p_layer) {
 	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL_V(rt, RID());

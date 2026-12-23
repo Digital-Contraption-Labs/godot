@@ -452,6 +452,7 @@ private:
 
 		// overridden textures
 		struct RTOverridden {
+			HashMap<RID, RID> srgb_views; // Of each image of the swapchain. Freed with it.
 			RID color;
 			RID depth;
 			RID velocity;
@@ -928,6 +929,8 @@ public:
 
 	RID render_target_get_rd_framebuffer(RID p_render_target);
 	RID render_target_get_rd_texture(RID p_render_target);
+	RID render_target_get_rd_texture_srgb(RID p_render_target); // The overridden (XR) color texture seen as sRGB, or none.
+	bool render_target_is_srgb(RID p_render_target) const;
 	RID render_target_get_rd_texture_slice(RID p_render_target, uint32_t p_layer);
 	RID render_target_get_rd_texture_msaa(RID p_render_target);
 	RID render_target_get_rd_backbuffer(RID p_render_target);

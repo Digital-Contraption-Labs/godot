@@ -50,6 +50,8 @@
 #define RB_TEX_COLOR_UPSCALED SNAME("color_upscaled")
 #define RB_TEX_COLOR_SUBSAMPLED SNAME("color_subsampled")
 #define RB_TEX_COLOR_MSAA_SUBSAMPLED SNAME("color_msaa_subsampled")
+#define RB_TEX_COLOR_MSAA_DIRECT SNAME("color_msaa_direct")
+#define RB_TEX_COLOR_MSAA_DIRECT_SUBSAMPLED SNAME("color_msaa_direct_subsampled")
 #define RB_TEX_DEPTH SNAME("depth")
 #define RB_TEX_DEPTH_MSAA SNAME("depth_msaa")
 #define RB_TEX_DEPTH_SUBSAMPLED SNAME("depth_subsampled")
@@ -68,6 +70,7 @@ class RenderSceneBuffersRD : public RenderSceneBuffers {
 
 private:
 	bool can_be_storage = true;
+	bool direct_output = false;
 	bool force_hdr = false;
 	uint32_t max_cluster_elements = 512;
 	RD::DataFormat preferred_data_format = RD::DATA_FORMAT_MAX;
@@ -197,6 +200,9 @@ public:
 	RD::DataFormat get_preferred_data_format() const { return preferred_data_format; }
 	RD::DataFormat get_base_data_format() const { return force_hdr ? RD::DATA_FORMAT_R16G16B16A16_SFLOAT : preferred_data_format; }
 	float get_luminance_multiplier() const;
+	// The scene is drawn into the render target itself, without the 10 bit buffer and the pass that converts it.
+	void set_direct_output(bool p_enabled) { direct_output = p_enabled; }
+	bool is_direct_output() const { return direct_output; }
 	void set_vrs(RendererRD::VRS *p_vrs) { vrs = p_vrs; }
 	RSE::ViewportVRSMode get_vrs_mode() { return vrs_mode; }
 
@@ -291,6 +297,7 @@ public:
 
 	RID get_color_subsampled();
 	RID get_color_msaa_subsampled();
+	RID get_color_msaa_direct(bool p_subsampled); // sRGB, 8 bits a channel, resolved straight into the render target.
 	RID get_depth_subsampled();
 	RID get_depth_msaa_subsampled();
 
