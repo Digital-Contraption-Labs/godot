@@ -135,6 +135,7 @@ bool OpenXRAPI::OpenXRSwapChainInfo::create(XrSwapchainCreateFlags p_create_flag
 		return false;
 	}
 
+	xr_graphics_extension->set_swapchain_mutable(p_usage_flags & XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT);
 	if (!xr_graphics_extension->get_swapchain_image_data(new_swapchain, p_swapchain_format, p_width, p_height, p_sample_count, p_array_size, &swapchain_graphics_data)) {
 		openxr_api->xrDestroySwapchain(new_swapchain);
 		return false;
@@ -1337,7 +1338,14 @@ bool OpenXRAPI::create_main_swapchains(const Size2i &p_size) {
 
 	// We start with our color swapchain...
 	if (color_swapchain_format != 0) {
-		if (!render_state.main_swapchains[OPENXR_SWAPCHAIN_COLOR].create(0, XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT, color_swapchain_format, render_state.main_swapchain_size.width, render_state.main_swapchain_size.height, sample_count, render_state.primary_view_count, true)) {
+		XrSwapchainUsageFlags color_usage = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT;
+#ifdef ANDROID_ENABLED
+		// Drawn into directly (see RenderForwardMobile): no other view is needed, and images without one are compressed.
+		if (GLOBAL_GET("rendering/mobile_renderer/direct_output") && OS::get_singleton()->get_current_rendering_method() == "mobile") {
+			color_usage &= ~XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT;
+		}
+#endif
+		if (!render_state.main_swapchains[OPENXR_SWAPCHAIN_COLOR].create(0, color_usage, color_swapchain_format, render_state.main_swapchain_size.width, render_state.main_swapchain_size.height, sample_count, render_state.primary_view_count, true)) {
 			return false;
 		}
 

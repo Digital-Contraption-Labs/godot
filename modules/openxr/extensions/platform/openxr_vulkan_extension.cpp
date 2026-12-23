@@ -337,12 +337,12 @@ bool OpenXRVulkanExtension::get_swapchain_image_data(XrSwapchain p_swapchain, in
 			// The OpenXR runtime however is still treating this as an sRGB format and
 			// will thus do an sRGB -> Linear conversion as expected.
 			//format = RenderingDevice::DATA_FORMAT_R8G8B8A8_SRGB;
-			format = RenderingDevice::DATA_FORMAT_R8G8B8A8_UNORM;
+			format = swapchain_mutable ? RenderingDevice::DATA_FORMAT_R8G8B8A8_UNORM : RenderingDevice::DATA_FORMAT_R8G8B8A8_SRGB;
 			usage_flags |= RenderingDevice::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT;
 			break;
 		case VK_FORMAT_B8G8R8A8_SRGB:
 			//format = RenderingDevice::DATA_FORMAT_B8G8R8A8_SRGB;
-			format = RenderingDevice::DATA_FORMAT_B8G8R8A8_UNORM;
+			format = swapchain_mutable ? RenderingDevice::DATA_FORMAT_B8G8R8A8_UNORM : RenderingDevice::DATA_FORMAT_B8G8R8A8_SRGB;
 			usage_flags |= RenderingDevice::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT;
 			break;
 		case VK_FORMAT_R8G8B8A8_UINT:

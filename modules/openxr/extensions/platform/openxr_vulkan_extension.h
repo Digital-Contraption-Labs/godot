@@ -57,6 +57,7 @@ public:
 	virtual bool use_fragment_density_offsets() override final;
 	virtual void get_fragment_density_offsets(LocalVector<VkOffset2D> &r_offets, const Vector2i &p_granularity) override final;
 
+	virtual void set_swapchain_mutable(bool p_mutable) override { swapchain_mutable = p_mutable; }
 	virtual void get_usable_swapchain_formats(Vector<int64_t> &p_usable_swap_chains) override;
 	virtual void get_usable_depth_formats(Vector<int64_t> &p_usable_swap_chains) override;
 	virtual String get_swapchain_format_name(int64_t p_swapchain_format) const override;
@@ -67,6 +68,7 @@ public:
 	virtual RID get_density_map(void *p_swapchain_graphics_data, int p_image_index) override;
 
 private:
+	bool swapchain_mutable = true;
 	static OpenXRVulkanExtension *singleton;
 	static XrGraphicsBindingVulkanKHR graphics_binding_vulkan; // declaring this as static so we don't need to know its size and we only need it once when creating our session
 
