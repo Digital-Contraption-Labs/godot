@@ -161,7 +161,10 @@ void JoltJobSystem::_reclaim_jobs() {
 JoltJobSystem::JoltJobSystem() :
 		JPH::JobSystemWithBarrier(JPH::cMaxPhysicsBarriers),
 		thread_count(MAX(1, WorkerThreadPool::get_singleton()->get_thread_count())) {
-	jobs.Init(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsJobs);
+	// The thread that steps does all the jobs itself while the pool's threads are busy, with the shaders of new materials for
+	// example. The jobs it has done are given back only when the pool gets to them, which can take seconds: many steps' worth
+	// of jobs. Waiting for them would stop the main thread, so there is room for more. It is allocated as it is needed.
+	jobs.Init(32 * JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsJobs);
 }
 
 void JoltJobSystem::pre_step() {
