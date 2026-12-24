@@ -3732,6 +3732,7 @@ void RenderingServer::init() {
 
 	GLOBAL_DEF_RST("rendering/shading/overrides/force_vertex_shading", false);
 	GLOBAL_DEF("rendering/mobile_renderer/direct_output", true);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/mobile_renderer/near_to_far_step", PROPERTY_HINT_RANGE, "0,10,0.05,or_greater,suffix:m"), 0.0);
 	GLOBAL_DEF("rendering/shading/overrides/force_lambert_over_burley", false);
 	GLOBAL_DEF("rendering/shading/overrides/force_lambert_over_burley.mobile", true);
 
