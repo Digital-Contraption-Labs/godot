@@ -1597,7 +1597,15 @@ void main() {
 	hvec3 indirect_normal = normal;
 #endif
 
+	// A surface that reflects nothing, as its specular and its metallic are both 0, has no use for what it would reflect.
+	bool is_reflective = specular > half(0.0) || metallic > half(0.0);
+
+#ifdef USE_RADIANCE_OCTMAP_ARRAY
+	// The level of detail is taken from derivatives there, which all of a quad has to work out.
 	if (sc_scene_use_reflection_cubemap()) {
+#else
+	if (sc_scene_use_reflection_cubemap() && is_reflective) {
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 		// https://google.github.io/filament/Filament.html#lighting/imagebasedlights/anisotropy
 		hvec3 anisotropic_direction = anisotropy >= 0.0 ? binormal : tangent;
@@ -1836,7 +1844,8 @@ void main() {
 
 	uint reflection_probe_count = sc_reflection_probes(8);
 	if (reflection_probe_count > 0) {
-		hvec4 reflection_accum = hvec4(0.0);
+		// Full from the start if there is nothing to reflect.
+		hvec4 reflection_accum = hvec4(0.0, 0.0, 0.0, is_reflective ? 0.0 : 1.0);
 		hvec4 ambient_accum = hvec4(0.0);
 #ifdef LIGHT_CLEARCOAT_USED
 		hvec4 cc_reflection_accum = hvec4(0.0);
