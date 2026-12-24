@@ -871,19 +871,28 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 	if (rb.is_valid() && using_scaling_pass) {
 		RD::get_singleton()->draw_command_begin_label(spatial_upscaler ? spatial_upscaler->get_label() : "3D Viewport Scaling");
 
+		// An upscaler's compute shader can't write into an image of the XR runtime: it gets an image of ours, which is copied below.
+		const bool copy_upscaled = spatial_upscaler && texture_storage->render_target_get_override_color(render_target).is_valid();
+
 		if (spatial_upscaler) {
 			spatial_upscaler->ensure_context(rb);
 
+			if (copy_upscaled) {
+				rb->create_texture(SNAME("SpatialUpscaler"), SNAME("destination"), rb->get_base_data_format(), RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT, RD::TEXTURE_SAMPLES_1, rb->get_target_size());
+			}
+
 			for (uint32_t v = 0; v < rb->get_view_count(); v++) {
 				RID source_texture = rb->get_texture_slice(use_smaa ? SNAME("SMAA") : SNAME("Tonemapper"), SNAME("destination"), v, 0);
-				RID dest_texture = texture_storage->render_target_get_rd_texture_slice(render_target, v);
+				RID dest_texture = copy_upscaled ? rb->get_texture_slice(SNAME("SpatialUpscaler"), SNAME("destination"), v, 0) : texture_storage->render_target_get_rd_texture_slice(render_target, v);
 
 				spatial_upscaler->process(rb, source_texture, dest_texture);
 			}
-		} else {
+		}
+
+		if (!spatial_upscaler || copy_upscaled) {
 			// If no spatial upscaler is set, we are using bilinear or nearest filtering for scaling.
 			// This is only necessary if screen-space antialiasing is active, otherwise this happens automatically during tonemapping.
-			RID source_texture = rb->get_texture(use_smaa ? SNAME("SMAA") : SNAME("Tonemapper"), SNAME("destination"));
+			RID source_texture = copy_upscaled ? rb->get_texture(SNAME("SpatialUpscaler"), SNAME("destination")) : rb->get_texture(use_smaa ? SNAME("SMAA") : SNAME("Tonemapper"), SNAME("destination"));
 			RID dest_texture = texture_storage->render_target_get_rd_texture(render_target);
 
 			// Create an explicit pass, since the automatic pass in "framebuffer_create" can incorrectly put the texture as a resolve attachment.
