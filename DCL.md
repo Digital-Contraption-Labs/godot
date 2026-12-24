@@ -11,7 +11,7 @@ version.
 
 ## What is on `dcl/4.8`
 
-Five changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
+Six changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 godotengine/godot.
 
 | Change | From | Godot has it |
@@ -21,6 +21,7 @@ godotengine/godot.
 | Mobile renderer: send instance data in push constants | ours | no |
 | Mobile renderer: more specialized shader versions | ours | no |
 | OpenXR: move a density map of Godot's own by how far the eyes look from its focus, not from the middle of the view | ours | no |
+| Occlusion culling with two eyes: cast the rays from where the eyes' joined view starts, not from the head | ours | no |
 | Fix foveated rendering on Steam Frame | 124811 | no: open |
 | Don't store discardable attachments in pipeline-only render passes | 125686 | no: closed, as it was written with AI |
 | Mobile: Do not give alpha scissor surfaces a blending pipeline | 125558 | yes, for 4.9 |
