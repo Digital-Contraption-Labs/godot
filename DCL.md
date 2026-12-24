@@ -11,7 +11,7 @@ version.
 
 ## What is on `dcl/4.8`
 
-Five changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
+Eleven changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 godotengine/godot.
 
 | Change | From | Godot has it |
@@ -21,6 +21,12 @@ godotengine/godot.
 | Mobile renderer: send instance data in push constants | ours | no |
 | Mobile renderer: more specialized shader versions | ours | no |
 | Shaders: don't wait for jobs that no thread is left to do | ours | no |
+| RenderingDevice: draw into a view in the view's own format | ours | no |
+| Mobile renderer: direct output in the target's format, with Vulkan only | ours | no |
+| Mobile renderer: compile what a headset draws with ahead of time | ours | no |
+| OpenXR on Android: antialiasing and debanding with plain sRGB images | ours | no |
+| XR: show what SMAA and FSR 1 draw | ours | no: issue 123443 is open |
+| Jolt Physics: don't stop the main thread while the worker threads are busy | ours | no |
 | Fix foveated rendering on Steam Frame | 124811 | no: open |
 | Don't store discardable attachments in pipeline-only render passes | 125686 | no: closed, as it was written with AI |
 | Mobile: Do not give alpha scissor surfaces a blending pipeline | 125558 | yes, for 4.9 |
@@ -80,10 +86,16 @@ too, and exports the game.
 
 ## What to know
 
-- Drawing straight into the headset's image needs MSAA and no tonemapping, glow or adjustments. With them Godot's usual way is
-  used. The project setting `rendering/mobile_renderer/direct_output` turns it off.
-- The branch was tried as a whole, on Quest 3, and with Godot's fourteen changes on a Steam Frame. The change to the shaders'
-  jobs came later, and was tried on a Quest 3 only.
+- Drawing straight into the headset's image needs Vulkan, MSAA, and no tonemapping, glow, adjustments or debanding. With
+  them Godot's usual way is used. The project setting `rendering/mobile_renderer/direct_output` turns it off.
+- With direct output on, debanding on Android in XR has to be on in the project settings too. Turned on by a script it does
+  nothing there, and says so.
+- The shaders of a material that is made while the game runs are compiled on the headset, unless they are in its cache.
+  The first picture that shows it waits for that. Make such materials while a level loads.
+- The branch was tried as a whole on a Quest 3, and on a simulated headset ([Monado](https://monado.freedesktop.org) on
+  Linux, x86-64) with Vulkan's validation layers: the mobile renderer with each kind of antialiasing, scaling and post
+  effect, and Forward+ with some. On a Steam Frame it was tried without the last six changes of our own. The
+  change to the shaders' jobs was tried on a Quest 3 only.
 - A new Godot version gets a new branch from its stable tag. Our commits are carried over, without those Godot no longer needs:
   the table above says which those are.
 - On a Steam Frame, foveated rendering saves time only with 124811 and 125686 and the headset's own map together: the
