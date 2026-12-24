@@ -11,7 +11,7 @@ version.
 
 ## What is on `dcl/4.8`
 
-Eight changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
+Nine changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 godotengine/godot.
 
 | Change | From | Godot has it |
@@ -24,6 +24,7 @@ godotengine/godot.
 | Occlusion culling with two eyes: cast the rays from where the eyes' joined view starts, not from the head | ours | no |
 | Vulkan: give a density map memory of its own, as Mesa's driver crashes when anything that shares it is unmapped | ours | no |
 | XR: make Godot's own density map again only when it changes, not every frame | ours | no |
+| Shadows: draw a light's again only when something in them changes, by its `shadow_caster_mask` | ours | no |
 | Fix foveated rendering on Steam Frame | 124811 | no: open |
 | Don't store discardable attachments in pipeline-only render passes | 125686 | no: closed, as it was written with AI |
 | Mobile: Do not give alpha scissor surfaces a blending pipeline | 125558 | yes, for 4.9 |
