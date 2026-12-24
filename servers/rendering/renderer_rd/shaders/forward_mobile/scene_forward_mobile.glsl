@@ -1898,7 +1898,7 @@ void main() {
 
 #ifdef LIGHT_CLEARCOAT_USED
 		if (cc_reflection_accum.a < half(1.0)) {
-			cc_reflection_accum.rgb = cc_specular_light * (half(1.0) - reflection_accum.a) + cc_reflection_accum.rgb;
+			cc_reflection_accum.rgb = cc_specular_light * (half(1.0) - cc_reflection_accum.a) + cc_reflection_accum.rgb;
 		}
 #endif
 
