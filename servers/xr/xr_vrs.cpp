@@ -99,6 +99,10 @@ Rect2i XRVRS::get_vrs_render_region() const {
 }
 
 void XRVRS::set_vrs_render_region(const Rect2i &p_vrs_render_region) {
+	// This is set every frame, and the texture is only made again for a region that is another one.
+	if (vrs_render_region == p_vrs_render_region) {
+		return;
+	}
 	vrs_render_region = p_vrs_render_region;
 	vrs_dirty = true;
 }
