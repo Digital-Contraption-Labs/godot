@@ -353,6 +353,7 @@ public:
 
 		TextureType type = TEXTURE_TYPE_MAX;
 		DataFormat format = DATA_FORMAT_MAX;
+		DataFormat view_format = DATA_FORMAT_MAX; // Of a shared texture that shows its image in another format.
 		TextureSamples samples = TEXTURE_SAMPLES_MAX;
 		TextureSliceType slice_type = TEXTURE_SLICE_MAX;
 		Rect2i slice_rect;

@@ -1859,6 +1859,7 @@ RID RenderingDevice::texture_create_shared(const TextureView &p_view, RID p_with
 				"Format override is not in the list of allowed shareable formats for original texture.");
 		tv.format = p_view.format_override;
 		create_shared = driver->texture_can_make_shared_with_format(texture.driver_id, p_view.format_override, raw_reintepretation);
+		texture.view_format = create_shared ? tv.format : DATA_FORMAT_MAX;
 	}
 	tv.swizzle_r = p_view.swizzle_r;
 	tv.swizzle_g = p_view.swizzle_g;
@@ -2024,6 +2025,7 @@ RID RenderingDevice::texture_create_shared_from_slice(const TextureView &p_view,
 				"Format override is not in the list of allowed shareable formats for original texture.");
 		tv.format = p_view.format_override;
 		create_shared = driver->texture_can_make_shared_with_format(texture.driver_id, p_view.format_override, raw_reintepretation);
+		texture.view_format = create_shared ? tv.format : DATA_FORMAT_MAX;
 	}
 
 	tv.swizzle_r = p_view.swizzle_r;
@@ -3798,7 +3800,7 @@ RID RenderingDevice::framebuffer_create_multipass(const Vector<RID> &p_texture_a
 						"All textures in a framebuffer should be the same size.");
 			}
 
-			af.format = texture->format;
+			af.format = texture->view_format == DATA_FORMAT_MAX ? texture->format : texture->view_format; // A render pass has to name the format of the view.
 			af.samples = texture->samples;
 			af.usage_flags = texture->usage_flags;
 			af.is_discardable = texture->is_discardable;
