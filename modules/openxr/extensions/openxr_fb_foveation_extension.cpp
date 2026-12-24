@@ -235,9 +235,23 @@ void OpenXRFBFoveationExtension::get_fragment_density_offsets(LocalVector<Vector
 
 	r_offsets.reserve(XR_FOVEATION_CENTER_SIZE_META);
 	Size2 dims = openxr_api->get_recommended_target_size() * 0.5;
+
+	// The centers are measured from the middle of each view, where the density map of the OpenXR runtime is sharpest.
+	// The map we make ourselves (see OpenXRInterface::get_vrs_texture()) is sharpest at the focus of each eye. That is
+	// not the middle, as a view reaches further outwards than it does towards the nose, so only the rest is left to move.
+	const bool is_own_map = openxr_api->get_density_map_texture().is_null();
+	if (is_own_map) {
+		dims = Size2(openxr_api->get_combined_render_region().size) * 0.5;
+	}
+
 	for (uint32_t i = 0; i < XR_FOVEATION_CENTER_SIZE_META; ++i) {
-		const XrVector2f &xr_center = state.foveationCenter[i];
-		r_offsets.push_back(Vector2i((int)(xr_center.x * dims.x), (int)(xr_center.y * dims.y)));
+		Vector2 center(state.foveationCenter[i].x, state.foveationCenter[i].y);
+		if (is_own_map) {
+			// Y goes up for the focus, and down for the centers.
+			const Vector2 focus = openxr_api->get_eye_focus(i, dims.aspect());
+			center -= Vector2(focus.x, -focus.y);
+		}
+		r_offsets.push_back(Vector2i((int)(center.x * dims.x), (int)(center.y * dims.y)));
 	}
 }
 
