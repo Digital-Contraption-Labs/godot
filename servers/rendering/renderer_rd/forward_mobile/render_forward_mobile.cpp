@@ -264,12 +264,15 @@ RID RenderForwardMobile::RenderBufferDataForwardMobile::get_color_fbs(Framebuffe
 	RID vrs_texture = get_vrs_texture();
 
 	if (p_config_type == FB_CONFIG_RENDER_DIRECT) {
-		RID target = texture_storage->render_target_get_rd_texture_srgb(render_buffers->get_render_target());
+		RID render_target = render_buffers->get_render_target();
+		RID target = texture_storage->render_target_get_rd_texture_srgb(render_target);
 		ERR_FAIL_COND_V(target.is_null() || !use_msaa, RID());
 
-		bool subsampled = vrs_texture.is_valid() && texture_storage->render_target_is_subsampled_enabled(render_buffers->get_render_target());
+		// An image that isn't sRGB itself is shown as sRGB by a view, which tells the format of the image.
+		const RD::DataFormat target_format = texture_storage->render_target_is_srgb(render_target) ? RD::get_singleton()->texture_get_format(target).format : RD::DATA_FORMAT_R8G8B8A8_SRGB;
+		bool subsampled = vrs_texture.is_valid() && texture_storage->render_target_is_subsampled_enabled(render_target);
 		Vector<RID> direct_textures;
-		direct_textures.push_back(render_buffers->get_color_msaa_direct(subsampled));
+		direct_textures.push_back(render_buffers->get_color_msaa_direct(target_format, subsampled));
 		direct_textures.push_back(subsampled ? render_buffers->get_depth_msaa_subsampled() : render_buffers->get_depth_msaa());
 		if (vrs_texture.is_valid()) {
 			direct_textures.push_back(vrs_texture);
@@ -1057,7 +1060,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 
 		// Nothing for the post process to do but to convert to sRGB, which the hardware does while it writes: draw into the
 		// render target itself. Saves a 10 bit buffer, its trip to memory and back, and a pass over every pixel.
-		if (using_subpass_post_process && use_msaa && !resolve_depth_buffer && rb->get_view_count() > 1 && !rb->get_use_debanding() &&
+		if (supports_direct_output && using_subpass_post_process && use_msaa && !resolve_depth_buffer && rb->get_view_count() > 1 && !rb->get_use_debanding() &&
 				get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLED && GLOBAL_GET_CACHED(bool, "rendering/mobile_renderer/direct_output") &&
 				!texture_storage->render_target_is_using_hdr(render_target) && texture_storage->render_target_get_rd_texture_srgb(render_target).is_valid()) {
 			RID env = p_render_data->environment;
@@ -3675,6 +3678,9 @@ void RenderForwardMobile::_update_shader_quality_settings() {
 
 RenderForwardMobile::RenderForwardMobile() {
 	singleton = this;
+
+	// Not tried with Direct3D 12 and Metal, which resolve an sRGB image by rules of their own.
+	supports_direct_output = RD::get_singleton()->get_device_api_name() == "Vulkan";
 
 	disable_ubershaders = RD::get_singleton()->get_driver_workarounds().disable_ubershaders;
 	if (disable_ubershaders) {

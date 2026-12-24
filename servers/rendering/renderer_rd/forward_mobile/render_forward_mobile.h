@@ -74,6 +74,7 @@ private:
 
 	SceneShaderForwardMobile scene_shader;
 	bool disable_ubershaders = false;
+	bool supports_direct_output = false; // Drawing into the XR runtime's image itself.
 
 	/* Render Buffer */
 

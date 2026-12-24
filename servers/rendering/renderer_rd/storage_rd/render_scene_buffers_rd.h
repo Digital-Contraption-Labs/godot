@@ -297,7 +297,7 @@ public:
 
 	RID get_color_subsampled();
 	RID get_color_msaa_subsampled();
-	RID get_color_msaa_direct(bool p_subsampled); // sRGB, 8 bits a channel, resolved straight into the render target.
+	RID get_color_msaa_direct(RD::DataFormat p_format, bool p_subsampled); // Resolved straight into the render target, so of the same format.
 	RID get_depth_subsampled();
 	RID get_depth_msaa_subsampled();
 
