@@ -1341,7 +1341,8 @@ bool OpenXRAPI::create_main_swapchains(const Size2i &p_size) {
 		XrSwapchainUsageFlags color_usage = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT;
 #ifdef ANDROID_ENABLED
 		// Drawn into directly (see RenderForwardMobile): no other view is needed, and images without one are compressed.
-		if (GLOBAL_GET("rendering/mobile_renderer/direct_output") && OS::get_singleton()->get_current_rendering_method() == "mobile") {
+		// Not with debanding: it has to write the very values that are stored.
+		if (GLOBAL_GET("rendering/mobile_renderer/direct_output") && !GLOBAL_GET("rendering/anti_aliasing/quality/use_debanding") && OS::get_singleton()->get_current_rendering_method() == "mobile") {
 			color_usage &= ~XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT;
 		}
 #endif
