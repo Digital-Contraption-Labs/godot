@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/templates/paged_allocator.h"
+#include "core/templates/safe_refcount.h"
 #include "servers/rendering/multi_uma_buffer.h"
 #include "servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
@@ -717,6 +718,21 @@ public:
 
 	GlobalPipelineData global_pipeline_data_compiled = {};
 	GlobalPipelineData global_pipeline_data_required = {};
+
+	// The framebuffer formats that viewports have drawn into. With XR they can't be told in advance: the images, their usages and
+	// the foveation map come from the runtime. Threads that load meshes read them while the rendering thread adds one, so they are
+	// never moved, and one only counts once it is there.
+	struct DrawnFormat {
+		RD::FramebufferFormatID id = RD::INVALID_FORMAT_ID;
+		bool multiview = false;
+	};
+
+	static constexpr uint32_t MAX_DRAWN_FORMATS = 32;
+	DrawnFormat drawn_formats[MAX_DRAWN_FORMATS];
+	SafeNumeric<uint32_t> drawn_format_count;
+	uint32_t drawn_formats_compiled = 0;
+
+	void _add_drawn_format(RID p_framebuffer, bool p_multiview);
 
 	typedef Pair<SceneShaderForwardMobile::ShaderData *, SceneShaderForwardMobile::ShaderData::PipelineKey> ShaderPipelinePair;
 
