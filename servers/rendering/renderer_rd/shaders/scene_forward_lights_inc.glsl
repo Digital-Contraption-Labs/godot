@@ -1359,7 +1359,8 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 		vec3 blend_axes_highp = abs(local_pos) - box_extents + axis_blend_distance;
 		hvec3 blend_axes = hvec3(blend_axes_highp / axis_blend_distance);
 		blend_axes = clamp(half(1.0) - blend_axes, hvec3(0.0), hvec3(1.0));
-		blend = pow(blend_axes.x * blend_axes.y * blend_axes.z, half(2.0));
+		blend = blend_axes.x * blend_axes.y * blend_axes.z;
+		blend *= blend;
 	}
 
 	vec2 border_size = scene_data_block.data.reflection_atlas_border_size;

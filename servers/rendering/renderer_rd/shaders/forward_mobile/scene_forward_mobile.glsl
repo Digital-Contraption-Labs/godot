@@ -1088,6 +1088,11 @@ hvec4 fog_process(vec3 vertex) {
 
 #endif //!MODE_RENDER DEPTH
 
+// A clearcoat's own reflection is worked out with the sky's, and an anisotropic one's direction is not the normal's.
+#if !defined(LIGHT_CLEARCOAT_USED) && !defined(LIGHT_ANISOTROPY_USED)
+#define PROBES_BEFORE_SKY
+#endif
+
 void main() {
 #ifdef UBERSHADER
 	bool front_facing = gl_FrontFacing;
@@ -1600,11 +1605,43 @@ void main() {
 	// A surface that reflects nothing, as its specular and its metallic are both 0, has no use for what it would reflect.
 	bool is_reflective = specular > half(0.0) || metallic > half(0.0);
 
+	// The reflection probes come before the sky, so that the sky is only looked up for what they leave of a pixel.
+	// Full from the start if there is nothing to reflect.
+	hvec4 reflection_accum = hvec4(0.0, 0.0, 0.0, is_reflective ? 0.0 : 1.0);
+	hvec4 ambient_accum = hvec4(0.0);
+	uint reflection_probe_count = sc_reflection_probes(8);
+#ifdef PROBES_BEFORE_SKY
+	if (reflection_probe_count > 0) {
+		hvec3 ref_vec = normalize(reflect(-view, normal));
+		// Interpolate between mirror and rough reflection by using linear_roughness * linear_roughness.
+		ref_vec = mix(ref_vec, normal, roughness * roughness * roughness * roughness);
+
+		uvec2 reflection_indices = instances.data[draw_call.instance_index].reflection_probes;
+		for (uint i = 0; i < reflection_probe_count; i++) {
+			uint reflection_index = (i > 3) ? ((reflection_indices.y >> ((i - 4) * 8)) & 0xFF) : ((reflection_indices.x >> (i * 8)) & 0xFF);
+			if (reflection_index == 0xFF) {
+				break;
+			}
+
+			if (reflection_accum.a >= half(1.0) && ambient_accum.a >= half(1.0)) {
+				break;
+			}
+
+			reflection_process(reflection_index, vertex, ref_vec, normal, roughness, hvec3(0.0), ambient_accum, reflection_accum);
+		}
+	}
+	bool is_sky_reflected = reflection_accum.a < half(1.0);
+	bool is_sky_ambient = ambient_accum.a < half(1.0);
+#else
+	bool is_sky_reflected = is_reflective;
+	bool is_sky_ambient = true;
+#endif
+
 #ifdef USE_RADIANCE_OCTMAP_ARRAY
 	// The level of detail is taken from derivatives there, which all of a quad has to work out.
 	if (sc_scene_use_reflection_cubemap()) {
 #else
-	if (sc_scene_use_reflection_cubemap() && is_reflective) {
+	if (sc_scene_use_reflection_cubemap() && is_sky_reflected) {
 #endif
 #ifdef LIGHT_ANISOTROPY_USED
 		// https://google.github.io/filament/Filament.html#lighting/imagebasedlights/anisotropy
@@ -1651,7 +1688,11 @@ void main() {
 	if (bool(scene_data.flags & SCENE_DATA_FLAGS_USE_AMBIENT_LIGHT)) {
 		ambient_light = hvec3(scene_data.ambient_light_color_energy.rgb);
 
+#ifdef USE_RADIANCE_OCTMAP_ARRAY
 		if (sc_scene_use_ambient_cubemap()) {
+#else
+		if (sc_scene_use_ambient_cubemap() && is_sky_ambient) {
+#endif
 			vec3 ambient_dir = scene_data.radiance_inverse_xform * indirect_normal;
 #ifdef USE_RADIANCE_OCTMAP_ARRAY
 			float ambient_lod = vec3_to_oct_lod(dFdx(ambient_dir), dFdy(ambient_dir), scene_data_block.data.radiance_pixel_size);
@@ -1842,11 +1883,8 @@ void main() {
 
 	// skipping ssao, do we remove ssao totally?
 
-	uint reflection_probe_count = sc_reflection_probes(8);
 	if (reflection_probe_count > 0) {
-		// Full from the start if there is nothing to reflect.
-		hvec4 reflection_accum = hvec4(0.0, 0.0, 0.0, is_reflective ? 0.0 : 1.0);
-		hvec4 ambient_accum = hvec4(0.0);
+#ifndef PROBES_BEFORE_SKY
 #ifdef LIGHT_CLEARCOAT_USED
 		hvec4 cc_reflection_accum = hvec4(0.0);
 #endif
@@ -1887,6 +1925,7 @@ void main() {
 #endif
 					ambient_accum, reflection_accum);
 		}
+#endif // !PROBES_BEFORE_SKY
 
 		if (ambient_accum.a < half(1.0)) {
 			ambient_accum.rgb = ambient_light * (half(1.0) - ambient_accum.a) + ambient_accum.rgb;
