@@ -1886,6 +1886,32 @@ private:
 	// process something on the background).
 	uint32_t frames_pending_resources_for_processing = 0u;
 
+	// Closing a frame's command buffer and submitting it can take a mobile driver well over a millisecond. submit_next_frame_on_thread()
+	// has a thread of its own do that, while the render thread goes on with the next frame. There is never more than one such frame.
+	struct Submission {
+		struct Job {
+			void (*function)(void *) = nullptr;
+			void *userdata = nullptr;
+		};
+
+		Thread thread;
+		BinaryMutex mutex;
+		ConditionVariable condition;
+		LocalVector<Job> jobs; // The first one is being worked on.
+		bool exit = false;
+
+		bool wanted = false; // For the next frame.
+		int frame = -1;
+		RDD::CommandBufferID command_buffer;
+	};
+
+	Submission submission;
+
+	static void _submission_thread(void *p_rendering_device);
+	static void _submit_frame(void *p_rendering_device);
+	void _add_submission_job(void (*p_function)(void *), void *p_userdata);
+	void _finish_submission_thread();
+
 public:
 	bool has_pending_resources_for_processing() const { return frames_pending_resources_for_processing != 0u; }
 
@@ -1896,15 +1922,16 @@ private:
 	SafeNumeric<uint64_t> buffer_memory;
 
 protected:
-	void execute_chained_cmds(bool p_present_swap_chain,
+	void execute_chained_cmds(int p_frame, bool p_present_swap_chain,
 			RenderingDeviceDriver::FenceID p_draw_fence,
 			RenderingDeviceDriver::SemaphoreID p_dst_draw_semaphore_to_signal);
 
 public:
 	void _free_internal(RID p_id);
 	void _begin_frame(bool p_presented = false);
+	RDD::CommandBufferID _end_frame_commands();
 	void _end_frame();
-	void _execute_frame(bool p_present);
+	void _execute_frame(int p_frame, bool p_present);
 	void _stall_for_frame(uint32_t p_frame);
 	void _stall_for_previous_frames();
 	void _flush_and_stall_for_all_frames(bool p_begin_frame = true);
@@ -1948,6 +1975,18 @@ public:
 	uint64_t limit_get(Limit p_limit) const;
 
 	void swap_buffers(bool p_present);
+
+	// The next frame that swap_buffers() ends is submitted by a thread of its own, unless it is presented in a window.
+	void submit_next_frame_on_thread();
+	// Whether that thread is still at it.
+	bool is_submission_pending();
+	// Calls a function once the frame that was ended last has been submitted: on the thread that does that, or right away if it already has been.
+	void call_after_submission(void (*p_function)(void *), void *p_userdata);
+	// Comes back when that thread has nothing left to do.
+	void wait_for_submission();
+	// For whoever uses the main queue without this class: nothing else is submitted to it in between.
+	void main_queue_lock();
+	void main_queue_unlock();
 
 	uint32_t get_frame_delay() const;
 

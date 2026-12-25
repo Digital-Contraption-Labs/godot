@@ -8138,10 +8138,19 @@ void RenderingDevice::swap_buffers(bool p_present) {
 	ERR_RENDER_THREAD_GUARD();
 
 	GodotProfileZoneGroupedFirst(_profile_zone, "_end_frame");
-	_end_frame();
+	const RDD::CommandBufferID command_buffer = _end_frame_commands();
 
 	GodotProfileZoneGrouped(_profile_zone, "_execute_frame");
-	_execute_frame(p_present);
+	if (submission.wanted && frames.size() > 1 && frames[frame].swap_chains_to_present.is_empty()) {
+		submission.frame = frame;
+		submission.command_buffer = command_buffer;
+		_add_submission_job(&RenderingDevice::_submit_frame, this);
+	} else {
+		driver->command_buffer_end(command_buffer);
+		driver->end_segment();
+		_execute_frame(frame, p_present);
+	}
+	submission.wanted = false;
 
 	// Advance to the next frame and begin recording again.
 	frame = (frame + 1) % frames.size();
@@ -8156,7 +8165,7 @@ void RenderingDevice::submit() {
 	ERR_FAIL_COND_MSG(local_device_processing, "device already submitted, call sync to wait until done.");
 
 	_end_frame();
-	_execute_frame(false);
+	_execute_frame(frame, false);
 	local_device_processing = true;
 }
 
@@ -8362,7 +8371,10 @@ void RenderingDevice::_begin_frame(bool p_presented) {
 	frames[frame].index = Engine::get_singleton()->get_frames_drawn();
 }
 
-void RenderingDevice::_end_frame() {
+RDD::CommandBufferID RenderingDevice::_end_frame_commands() {
+	// One frame after the other.
+	wait_for_submission();
+
 	if (draw_list.active) {
 		ERR_PRINT("Found open draw list at the end of the frame, this should never happen (further drawing will likely not work).");
 	}
@@ -8392,19 +8404,25 @@ void RenderingDevice::_end_frame() {
 
 	GodotProfileZoneGrouped(_profile_zone, "draw_graph.end");
 	draw_graph.end(reorder_commands, full_barriers, command_buffer, frames[frame].command_buffer_pool);
-	GodotProfileZoneGrouped(_profile_zone, "driver->command_buffer_end");
+
+	return command_buffer;
+}
+
+void RenderingDevice::_end_frame() {
+	const RDD::CommandBufferID command_buffer = _end_frame_commands();
+	GodotProfileZoneGroupedFirst(_profile_zone, "driver->command_buffer_end");
 	driver->command_buffer_end(command_buffer);
 	GodotProfileZoneGrouped(_profile_zone, "driver->end_segment");
 	driver->end_segment();
 }
 
-void RenderingDevice::execute_chained_cmds(bool p_present_swap_chain, RenderingDeviceDriver::FenceID p_draw_fence,
+void RenderingDevice::execute_chained_cmds(int p_frame, bool p_present_swap_chain, RenderingDeviceDriver::FenceID p_draw_fence,
 		RenderingDeviceDriver::SemaphoreID p_dst_draw_semaphore_to_signal) {
 	// Execute command buffers and use semaphores to wait on the execution of the previous one.
 	// Normally there's only one command buffer, but driver workarounds can force situations where
 	// there'll be more.
 	uint32_t command_buffer_count = 1;
-	RDG::CommandBufferPool &buffer_pool = frames[frame].command_buffer_pool;
+	RDG::CommandBufferPool &buffer_pool = frames[p_frame].command_buffer_pool;
 	if (buffer_pool.buffers_used > 0) {
 		command_buffer_count += buffer_pool.buffers_used;
 		buffer_pool.buffers_used = 0;
@@ -8417,7 +8435,7 @@ void RenderingDevice::execute_chained_cmds(bool p_present_swap_chain, RenderingD
 	// Adreno workaround on mobile, only if the workaround is active). Thus we must execute all of them
 	// and chain them together via semaphores as dependent executions.
 	thread_local LocalVector<RDD::SemaphoreID> wait_semaphores;
-	wait_semaphores = frames[frame].semaphores_to_wait_on;
+	wait_semaphores = frames[p_frame].semaphores_to_wait_on;
 
 	for (uint32_t i = 0; i < command_buffer_count; i++) {
 		RDD::CommandBufferID command_buffer;
@@ -8426,7 +8444,7 @@ void RenderingDevice::execute_chained_cmds(bool p_present_swap_chain, RenderingD
 		if (i > 0) {
 			command_buffer = buffer_pool.buffers[i - 1];
 		} else {
-			command_buffer = frames[frame].command_buffer;
+			command_buffer = frames[p_frame].command_buffer;
 		}
 
 		if (i == (command_buffer_count - 1)) {
@@ -8436,7 +8454,7 @@ void RenderingDevice::execute_chained_cmds(bool p_present_swap_chain, RenderingD
 
 			if (p_present_swap_chain) {
 				// Just present the swap chains as part of the last command execution.
-				swap_chains = frames[frame].swap_chains_to_present;
+				swap_chains = frames[p_frame].swap_chains_to_present;
 			}
 		} else {
 			signal_semaphore = buffer_pool.semaphores[i];
@@ -8452,38 +8470,145 @@ void RenderingDevice::execute_chained_cmds(bool p_present_swap_chain, RenderingD
 		wait_semaphores[0] = signal_semaphore;
 	}
 
-	frames[frame].semaphores_to_wait_on.clear();
+	frames[p_frame].semaphores_to_wait_on.clear();
 }
 
-void RenderingDevice::_execute_frame(bool p_present) {
+void RenderingDevice::_execute_frame(int p_frame, bool p_present) {
 	// Check whether this frame should present the swap chains and in which queue.
-	const bool frame_can_present = p_present && !frames[frame].swap_chains_to_present.is_empty();
+	const bool frame_can_present = p_present && !frames[p_frame].swap_chains_to_present.is_empty();
 	const bool separate_present_queue = main_queue != present_queue;
 
 	// The semaphore is required if the frame can be presented and a separate present queue is used;
 	// since the separate queue will wait for that semaphore before presenting.
 	const RDD::SemaphoreID semaphore = (frame_can_present && separate_present_queue)
-			? frames[frame].semaphore
+			? frames[p_frame].semaphore
 			: RDD::SemaphoreID(nullptr);
 	const bool present_swap_chain = frame_can_present && !separate_present_queue;
 
-	execute_chained_cmds(present_swap_chain, frames[frame].fence, semaphore);
+	execute_chained_cmds(p_frame, present_swap_chain, frames[p_frame].fence, semaphore);
 	// Indicate the fence has been signaled so the next time the frame's contents need to be
 	// used, the CPU needs to wait on the work to be completed.
-	frames[frame].fence_signaled = true;
+	frames[p_frame].fence_signaled = true;
 
 	if (frame_can_present) {
 		if (separate_present_queue) {
 			// Issue the presentation separately if the presentation queue is different from the main queue.
-			driver->command_queue_execute_and_present(present_queue, frames[frame].semaphore, {}, {}, {}, frames[frame].swap_chains_to_present);
+			driver->command_queue_execute_and_present(present_queue, frames[p_frame].semaphore, {}, {}, {}, frames[p_frame].swap_chains_to_present);
 		}
 
-		frames[frame].swap_chains_to_present.clear();
+		frames[p_frame].swap_chains_to_present.clear();
 	}
+}
+
+void RenderingDevice::_submission_thread(void *p_rendering_device) {
+	Submission &submission = static_cast<RenderingDevice *>(p_rendering_device)->submission;
+
+	MutexLock lock(submission.mutex);
+	while (true) {
+		while (submission.jobs.is_empty() && !submission.exit) {
+			submission.condition.wait(lock);
+		}
+		if (submission.jobs.is_empty()) {
+			return;
+		}
+
+		const Submission::Job job = submission.jobs[0];
+		lock.temp_unlock();
+		job.function(job.userdata);
+		lock.temp_relock();
+
+		submission.jobs.remove_at(0);
+		if (submission.jobs.is_empty()) {
+			submission.condition.notify_all();
+		}
+	}
+}
+
+void RenderingDevice::_submit_frame(void *p_rendering_device) {
+	RenderingDevice *rd = static_cast<RenderingDevice *>(p_rendering_device);
+	rd->driver->command_buffer_end(rd->submission.command_buffer);
+	rd->driver->end_segment();
+	rd->_execute_frame(rd->submission.frame, false);
+}
+
+void RenderingDevice::_add_submission_job(void (*p_function)(void *), void *p_userdata) {
+	if (!submission.thread.is_started()) {
+		Thread::Settings settings;
+		settings.priority = Thread::PRIORITY_HIGH;
+		submission.thread.start(&RenderingDevice::_submission_thread, this, settings);
+	}
+
+	MutexLock lock(submission.mutex);
+	submission.jobs.push_back({ p_function, p_userdata });
+	submission.condition.notify_all();
+}
+
+void RenderingDevice::_finish_submission_thread() {
+	if (!submission.thread.is_started()) {
+		return;
+	}
+
+	{
+		MutexLock lock(submission.mutex);
+		submission.exit = true;
+		submission.condition.notify_all();
+	}
+	submission.thread.wait_to_finish();
+	submission.exit = false;
+}
+
+void RenderingDevice::submit_next_frame_on_thread() {
+	ERR_RENDER_THREAD_GUARD();
+#ifdef THREADS_ENABLED
+	submission.wanted = true;
+#endif
+}
+
+bool RenderingDevice::is_submission_pending() {
+	if (!submission.thread.is_started()) {
+		return false;
+	}
+
+	MutexLock lock(submission.mutex);
+	return !submission.jobs.is_empty();
+}
+
+void RenderingDevice::call_after_submission(void (*p_function)(void *), void *p_userdata) {
+	ERR_RENDER_THREAD_GUARD();
+
+	if (is_submission_pending()) {
+		_add_submission_job(p_function, p_userdata);
+	} else {
+		p_function(p_userdata);
+	}
+}
+
+void RenderingDevice::wait_for_submission() {
+	if (!submission.thread.is_started()) {
+		return;
+	}
+
+	MutexLock lock(submission.mutex);
+	while (!submission.jobs.is_empty()) {
+		submission.condition.wait(lock);
+	}
+}
+
+void RenderingDevice::main_queue_lock() {
+	driver->command_queue_lock(main_queue);
+}
+
+void RenderingDevice::main_queue_unlock() {
+	driver->command_queue_unlock(main_queue);
 }
 
 void RenderingDevice::_stall_for_frame(uint32_t p_frame) {
 	thread_local PackedByteArray packed_byte_array;
+
+	if (int(p_frame) == submission.frame) {
+		// Its fence is only told to the GPU with the submission.
+		wait_for_submission();
+	}
 
 	if (frames[p_frame].fence_signaled) {
 		GodotProfileZoneGroupedFirst(_profile_zone, "driver->fence_wait");
@@ -8579,7 +8704,7 @@ void RenderingDevice::_stall_for_previous_frames() {
 void RenderingDevice::_flush_and_stall_for_all_frames(bool p_begin_frame) {
 	_stall_for_previous_frames();
 	_end_frame();
-	_execute_frame(false);
+	_execute_frame(frame, false);
 
 	if (p_begin_frame) {
 		_begin_frame();
@@ -9143,6 +9268,8 @@ void RenderingDevice::finalize() {
 		// Wait for all frames to have finished rendering.
 		_flush_and_stall_for_all_frames(false);
 	}
+
+	_finish_submission_thread();
 
 	// Wait for transfer workers to finish.
 	_submit_transfer_workers();
