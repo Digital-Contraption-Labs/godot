@@ -596,6 +596,11 @@ Rect2 _get_viewport_rect(const Projection &p_cam_projection) {
 // The point that a perspective projection's lines of sight meet in, in the camera's space. This is the camera's
 // origin, unless the projection combines the views of two eyes: that one's is behind it, between the eyes.
 Vector3 _get_projection_apex(const Projection &p_cam_projection) {
+	// Not a perspective projection. The views of two eyes combine to this if the headset gives no usable field of view.
+	if (p_cam_projection.columns[2][3] == 0) {
+		return Vector3();
+	}
+
 	const real_t z = -p_cam_projection.columns[3][3] / p_cam_projection.columns[2][3];
 	return Vector3(
 			-(p_cam_projection.columns[2][0] * z + p_cam_projection.columns[3][0]) / p_cam_projection.columns[0][0],
