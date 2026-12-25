@@ -82,13 +82,13 @@ void RaycastOcclusionCull::RaycastHZBuffer::resize(const Size2i &p_size) {
 	memset(camera_ray_masks.ptr(), ~0, camera_rays_tile_count * TILE_RAYS * sizeof(uint32_t));
 }
 
-void RaycastOcclusionCull::RaycastHZBuffer::update_camera_rays(const Transform3D &p_cam_transform, const Vector3 &p_near_bottom_left, const Vector2 &p_near_extents, real_t p_z_far, bool p_cam_orthogonal) {
+void RaycastOcclusionCull::RaycastHZBuffer::update_camera_rays(const Transform3D &p_cam_transform, const Vector3 &p_apex, const Vector3 &p_near_bottom_left, const Vector2 &p_near_extents, real_t p_z_far, bool p_cam_orthogonal) {
 	CameraRayThreadData td;
 	td.thread_count = WorkerThreadPool::get_singleton()->get_thread_count();
 
-	td.z_near = -p_near_bottom_left.z;
+	td.z_near = p_apex.z - p_near_bottom_left.z;
 	td.z_far = p_z_far * 1.05f;
-	td.camera_pos = p_cam_transform.origin;
+	td.camera_pos = p_cam_transform.xform(p_apex);
 	td.camera_dir = -p_cam_transform.basis.get_column(2);
 	td.camera_orthogonal = p_cam_orthogonal;
 
@@ -593,6 +593,21 @@ Rect2 _get_viewport_rect(const Projection &p_cam_projection) {
 	return Rect2(bottom_left, 2 * half_extents);
 }
 
+// The point that a perspective projection's lines of sight meet in, in the camera's space. This is the camera's
+// origin, unless the projection combines the views of two eyes: that one's is behind it, between the eyes.
+Vector3 _get_projection_apex(const Projection &p_cam_projection) {
+	// Not a perspective projection. The views of two eyes combine to this if the headset gives no usable field of view.
+	if (p_cam_projection.columns[2][3] == 0) {
+		return Vector3();
+	}
+
+	const real_t z = -p_cam_projection.columns[3][3] / p_cam_projection.columns[2][3];
+	return Vector3(
+			-(p_cam_projection.columns[2][0] * z + p_cam_projection.columns[3][0]) / p_cam_projection.columns[0][0],
+			-(p_cam_projection.columns[2][1] * z + p_cam_projection.columns[3][1]) / p_cam_projection.columns[1][1],
+			z);
+}
+
 void RaycastOcclusionCull::buffer_update(RID p_buffer, const Transform3D &p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal) {
 	if (!buffers.has(p_buffer)) {
 		return;
@@ -612,7 +627,12 @@ void RaycastOcclusionCull::buffer_update(RID p_buffer, const Transform3D &p_cam_
 	bottom_left += _get_jitter(vp_rect, buffer.get_occlusion_buffer_size());
 	Vector3 near_bottom_left = Vector3(bottom_left.x, bottom_left.y, -p_cam_projection.get_z_near());
 
-	buffer.update_camera_rays(p_cam_transform, near_bottom_left, vp_rect.get_size(), p_cam_projection.get_z_far(), p_cam_orthogonal);
+	// Objects are looked up in the buffer through the projection, so the rays have to start where it does. From the
+	// camera's origin, through a near plane that is almost as close as the apex is far behind, they would spread out
+	// much further than the projection does.
+	const Vector3 apex = p_cam_orthogonal ? Vector3() : _get_projection_apex(p_cam_projection);
+
+	buffer.update_camera_rays(p_cam_transform, apex, near_bottom_left, vp_rect.get_size(), p_cam_projection.get_z_far(), p_cam_orthogonal);
 
 	scenario.raycast(buffer.camera_rays, buffer.camera_ray_masks.ptr(), buffer.camera_rays_tile_count);
 	buffer.sort_rays(-p_cam_transform.basis.get_column(2), p_cam_orthogonal);
