@@ -2871,6 +2871,7 @@ void RenderForwardMobile::GeometryInstanceForwardMobile::set_use_lightmap(RID p_
 }
 
 void RenderForwardMobile::GeometryInstanceForwardMobile::set_lightmap_capture(const Color *p_sh9) {
+	const bool had_capture = lightmap_sh != nullptr;
 	if (p_sh9) {
 		if (lightmap_sh == nullptr) {
 			lightmap_sh = RenderForwardMobile::get_singleton()->geometry_instance_lightmap_sh.alloc();
@@ -2883,7 +2884,11 @@ void RenderForwardMobile::GeometryInstanceForwardMobile::set_lightmap_capture(co
 			lightmap_sh = nullptr;
 		}
 	}
-	_mark_dirty();
+	// The light itself is read each time the instance is drawn. Culling sets it every frame for all that is seen, so the
+	// surfaces are only made again if there was none before, or is none now.
+	if (had_capture != (lightmap_sh != nullptr)) {
+		_mark_dirty();
+	}
 }
 
 void RenderForwardMobile::geometry_instance_free(RenderGeometryInstance *p_geometry_instance) {
