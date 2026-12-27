@@ -11,7 +11,7 @@ version.
 
 ## What is on `dcl/4.8`
 
-Four changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
+Five changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 godotengine/godot.
 
 | Change | From | Godot has it |
@@ -20,6 +20,7 @@ godotengine/godot.
 | OpenXR on Android: ask for plain sRGB swapchain images | ours | no |
 | Mobile renderer: send instance data in push constants | ours | no |
 | Mobile renderer: more specialized shader versions | ours | no |
+| Shaders: don't wait for jobs that no thread is left to do | ours | no |
 | Fix foveated rendering on Steam Frame | 124811 | no: open |
 | Don't store discardable attachments in pipeline-only render passes | 125686 | no: closed, as it was written with AI |
 | Mobile: Do not give alpha scissor surfaces a blending pipeline | 125558 | yes, for 4.9 |
@@ -81,7 +82,8 @@ too, and exports the game.
 
 - Drawing straight into the headset's image needs MSAA and no tonemapping, glow or adjustments. With them Godot's usual way is
   used. The project setting `rendering/mobile_renderer/direct_output` turns it off.
-- The branch was tried as a whole, on Quest 3, and with Godot's fourteen changes on a Steam Frame.
+- The branch was tried as a whole, on Quest 3, and with Godot's fourteen changes on a Steam Frame. The change to the shaders'
+  jobs came later, and was tried on a Quest 3 only.
 - A new Godot version gets a new branch from its stable tag. Our commits are carried over, without those Godot no longer needs:
   the table above says which those are.
 - On a Steam Frame, foveated rendering saves time only with 124811 and 125686 and the headset's own map together: the
