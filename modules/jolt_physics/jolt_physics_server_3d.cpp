@@ -1646,7 +1646,8 @@ void JoltPhysicsServer3D::step(real_t p_step) {
 	}
 
 	for (JoltSpace3D *active_space : active_spaces) {
-		job_system->pre_step();
+		const JPH::PhysicsSystem &physics_system = active_space->get_physics_system();
+		job_system->pre_step((int)(physics_system.GetNumActiveBodies(JPH::EBodyType::RigidBody) + physics_system.GetNumActiveBodies(JPH::EBodyType::SoftBody)));
 
 		active_space->step((float)p_step);
 

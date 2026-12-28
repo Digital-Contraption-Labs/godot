@@ -2775,6 +2775,12 @@
 			The maximum linear velocity that a [RigidBody3D] can reach, in meters per second.
 			This is mainly used as a fail-safe, to prevent the simulation from exploding, as fast-moving objects colliding with complex physics structures can otherwise cause them to go out of control. Fast-moving objects can also cause a lot of stress on the collision detection system, which can slow down the simulation considerably.
 		</member>
+		<member name="physics/jolt_physics_3d/limits/max_threads" type="int" setter="" getter="" default="0">
+			The number of threads that the work of a physics step is split for. It limits how many jobs of the same kind are made. Jobs of different kinds can overlap, so a step may still wake more threads than this. If [code]0[/code], the work is split for all threads of the [WorkerThreadPool]. If [code]1[/code], every step runs on a single thread. Each job has a fixed cost, however little is moving.
+		</member>
+		<member name="physics/jolt_physics_3d/limits/single_thread_max_active_bodies" type="int" setter="" getter="" default="0">
+			With this many bodies awake or fewer, a physics step runs on a single thread, and wakes no other. Rigid bodies and soft bodies both count. This can use less of the processor while little is moving. If [code]0[/code], the number of bodies awake makes no difference.
+		</member>
 		<member name="physics/jolt_physics_3d/limits/temporary_memory_buffer_size" type="int" setter="" getter="" default="32">
 			The amount of memory to pre-allocate for the stack allocator used within Jolt, in MiB. This allocator is used within the physics step to store things that are only needed during it, like which bodies are in contact, how they form islands and the data needed to solve the contacts.
 		</member>

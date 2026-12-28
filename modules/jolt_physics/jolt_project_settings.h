@@ -77,6 +77,8 @@ public:
 	inline static int max_bodies;
 	inline static int max_body_pairs;
 	inline static int max_contact_constraints;
+	inline static int max_threads;
+	inline static int single_thread_max_active_bodies;
 
 	static void register_settings();
 	static void read_settings();

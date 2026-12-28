@@ -11,7 +11,7 @@ version.
 
 ## What is on `dcl/4.8`
 
-Seventeen changes of our own, and seventeen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
+Eighteen changes of our own, and seventeen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 godotengine/godot.
 
 | Change | From | Godot has it |
@@ -33,6 +33,7 @@ godotengine/godot.
 | Pipelines: a thread that has to draw with one that no thread has begun makes it itself, instead of waiting for all before it | ours | no |
 | Mobile renderer: make pipelines ahead of time only for the kinds of view that are drawn | ours | no |
 | Mobile renderer: a setting to make pipelines in the background, without holding up the loading of a mesh | ours | no |
+| Jolt Physics: settings to split a physics step for fewer threads, and to run it on one while few bodies are awake | ours | no |
 | Fix foveated rendering on Steam Frame | 124811 | no: open |
 | Don't store discardable attachments in pipeline-only render passes | 125686 | no: closed, as it was written with AI |
 | Mobile: Do not give alpha scissor surfaces a blending pipeline | 125558 | yes, for 4.9 |
@@ -102,6 +103,8 @@ too, and exports the game.
   `[rendering]`. In one game on a Steam Frame, steps of 0.25 and 1 took as long as 0.5.
 - Making pipelines in the background is off until a project asks for it, in the same way:
   `mobile_renderer/pipelines_in_background=true` under `[rendering]`.
+- A physics step is split for all threads until a project asks for less, in the same way: `jolt_physics_3d/limits/max_threads`
+  and `jolt_physics_3d/limits/single_thread_max_active_bodies` under `[physics]`.
 - The branch was tried as a whole, on Quest 3, and with Godot's fourteen changes on a Steam Frame.
 - The branch was tried as a whole, on Quest 3, and with Godot's fourteen changes on a Steam Frame. The change to the shaders'
   jobs came later, and was tried on a Quest 3 only.
