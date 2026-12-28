@@ -11,9 +11,7 @@ version.
 
 ## What is on `dcl/4.8`
 
-Thirteen changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
-Twelve changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
-Five changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
+Fourteen changes of our own, and seventeen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 godotengine/godot.
 
 | Change | From | Godot has it |
@@ -46,6 +44,9 @@ godotengine/godot.
 | Avoid calling `particles_is_inactive` in GPUParticles3D to avoid RenderingServer stalls | 126047 | yes, for 4.9 |
 | Fix bugs and mismatches in object/draw call accounting | 126462 | yes, for 4.9 |
 | Fix positional shadows redrawing every frame when no better atlas slot is free | 125577 | no: open |
+| Take RenderingDevice ownership back after the render thread exits | 126350 | yes, for 4.9 |
+| Queue `RenderingServer::tick()` and `pre_draw()` to the render thread | 125355 | yes, for 4.9 |
+| Move rendering server thread loop to its own thread instead of using a pump task | 126599 | yes, for 4.9 |
 
 ## Building the Android library
 
