@@ -12,6 +12,8 @@ version.
 ## What is on `dcl/4.8`
 
 Thirteen changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
+Twelve changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
+Five changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 godotengine/godot.
 
 | Change | From | Godot has it |
@@ -29,6 +31,7 @@ godotengine/godot.
 | Mobile renderer: look up the sky only where no reflection probe covers it | ours | no |
 | Mobile renderer: a setting to draw opaque geometry from near to far | ours | no |
 | Mobile renderer: keep the surfaces of what baked light falls on, instead of making them again every frame | ours | no |
+| Shaders: don't wait for jobs that no thread is left to do | ours | no |
 | Fix foveated rendering on Steam Frame | 124811 | no: open |
 | Don't store discardable attachments in pipeline-only render passes | 125686 | no: closed, as it was written with AI |
 | Mobile: Do not give alpha scissor surfaces a blending pipeline | 125558 | yes, for 4.9 |
@@ -94,6 +97,8 @@ too, and exports the game.
   editor does not know the setting, so it goes into `project.godot` by hand: `mobile_renderer/near_to_far_step=0.5` under
   `[rendering]`. In one game on a Steam Frame, steps of 0.25 and 1 took as long as 0.5.
 - The branch was tried as a whole, on Quest 3, and with Godot's fourteen changes on a Steam Frame.
+- The branch was tried as a whole, on Quest 3, and with Godot's fourteen changes on a Steam Frame. The change to the shaders'
+  jobs came later, and was tried on a Quest 3 only.
 - A new Godot version gets a new branch from its stable tag. Our commits are carried over, without those Godot no longer needs:
   the table above says which those are.
 - On a Steam Frame, foveated rendering saves time only with 124811 and 125686 and the headset's own map together: the

@@ -757,6 +757,9 @@ void ShaderRD::_compile_version_end(Version *p_version, int p_group) {
 		return;
 	}
 	WorkerThreadPool::GroupID group_task = p_version->group_compilation_tasks[p_group];
+	// The version is locked. If every thread of the pool is waiting for that lock, as happens while resources that share a shader are
+	// loaded on threads, none is left to do this work. So do what hasn't been started here, and only wait for what is already running.
+	WorkerThreadPool::get_singleton()->help_group_task(group_task);
 	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group_task);
 	p_version->group_compilation_tasks.write[p_group] = 0;
 

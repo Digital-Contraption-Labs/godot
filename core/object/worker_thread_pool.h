@@ -60,8 +60,17 @@ private:
 		virtual ~BaseTemplateUserdata() {}
 	};
 
+	// What the elements of a group are run with.
+	struct GroupWork {
+		Callable callable;
+		void (*native_group_func)(void *, uint32_t) = nullptr;
+		void *native_func_userdata = nullptr;
+		BaseTemplateUserdata *template_userdata = nullptr;
+	};
+
 	struct Group {
 		GroupID self = -1;
+		GroupWork work;
 		SafeNumeric<uint32_t> index;
 		SafeNumeric<uint32_t> completed_index;
 		uint32_t max = 0;
@@ -75,7 +84,6 @@ private:
 		TaskID self = -1;
 		Callable callable;
 		void (*native_func)(void *) = nullptr;
-		void (*native_group_func)(void *, uint32_t) = nullptr;
 		void *native_func_userdata = nullptr;
 		String description;
 		Semaphore done_semaphore; // For user threads awaiting.
@@ -177,6 +185,7 @@ private:
 	static void _thread_function(void *p_user);
 
 	void _process_task(Task *p_task);
+	static void _process_group_elements(Group *p_group);
 
 	void _post_tasks(Task **p_tasks, uint32_t p_count, bool p_high_priority, MutexLock<BinaryMutex> &p_lock, bool p_pump_task);
 	void _notify_threads(const ThreadData *p_current_thread_data, uint32_t p_process_count, uint32_t p_promote_count);
@@ -266,6 +275,9 @@ public:
 	uint32_t get_group_processed_element_count(GroupID p_group) const;
 	bool is_group_task_completed(GroupID p_group) const;
 	void wait_for_group_task_completion(GroupID p_group);
+	// Runs the elements no thread has started yet on the calling thread. For a caller that holds a lock other tasks may be waiting
+	// for: once those occupy every thread of the pool, nobody else can run the elements. Must be followed by wait_for_group_task_completion().
+	void help_group_task(GroupID p_group);
 
 	_FORCE_INLINE_ int get_thread_count() const {
 #ifdef THREADS_ENABLED
