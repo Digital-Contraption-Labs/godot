@@ -11,7 +11,7 @@ version.
 
 ## What is on `dcl/4.8`
 
-Fifteen changes of our own, and seventeen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
+Sixteen changes of our own, and seventeen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 godotengine/godot.
 
 | Change | From | Godot has it |
@@ -31,6 +31,7 @@ godotengine/godot.
 | Mobile renderer: keep the surfaces of what baked light falls on, instead of making them again every frame | ours | no |
 | Shaders: don't wait for jobs that no thread is left to do | ours | no |
 | Pipelines: a thread that has to draw with one that no thread has begun makes it itself, instead of waiting for all before it | ours | no |
+| Mobile renderer: make pipelines ahead of time only for the kinds of view that are drawn | ours | no |
 | Fix foveated rendering on Steam Frame | 124811 | no: open |
 | Don't store discardable attachments in pipeline-only render passes | 125686 | no: closed, as it was written with AI |
 | Mobile: Do not give alpha scissor surfaces a blending pipeline | 125558 | yes, for 4.9 |

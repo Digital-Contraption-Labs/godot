@@ -467,6 +467,8 @@ private:
 
 	bool shadow_cubemaps_used = false;
 	bool shadow_dual_paraboloid_used = false;
+	bool reflection_probes_used = false;
+	bool lightmaps_used = false;
 
 public:
 	static LightStorage *get_singleton();
@@ -1215,6 +1217,8 @@ public:
 
 	bool get_shadow_cubemaps_used() const;
 	bool get_shadow_dual_paraboloid_used() const;
+	bool get_reflection_probes_used() const;
+	bool get_lightmaps_used() const;
 };
 
 } // namespace RendererRD
