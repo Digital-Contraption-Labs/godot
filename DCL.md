@@ -11,6 +11,7 @@ version.
 
 ## What is on `dcl/4.8`
 
+Thirteen changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 Twelve changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 Five changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 godotengine/godot.
@@ -29,6 +30,7 @@ godotengine/godot.
 | Mobile renderer: leave out the lights that cannot light a pixel, and the reflections of a surface that has none | ours | no |
 | Mobile renderer: look up the sky only where no reflection probe covers it | ours | no |
 | Mobile renderer: a setting to draw opaque geometry from near to far | ours | no |
+| Mobile renderer: keep the surfaces of what baked light falls on, instead of making them again every frame | ours | no |
 | Shaders: don't wait for jobs that no thread is left to do | ours | no |
 | Fix foveated rendering on Steam Frame | 124811 | no: open |
 | Don't store discardable attachments in pipeline-only render passes | 125686 | no: closed, as it was written with AI |
