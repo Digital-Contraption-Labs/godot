@@ -449,7 +449,7 @@ void RenderForwardMobile::mesh_generate_pipelines(RID p_mesh, bool p_background_
 	}
 
 	// Try to wait for all the pipelines that were compiled. This will force the loader to wait on all ubershader pipelines to be ready.
-	if (!p_background_compilation && !pipeline_pairs.is_empty()) {
+	if (!p_background_compilation && !pipeline_pairs.is_empty() && !GLOBAL_GET_CACHED(bool, "rendering/mobile_renderer/pipelines_in_background")) {
 		for (ShaderPipelinePair pair : pipeline_pairs) {
 			pair.first->pipeline_hash_map.wait_for_pipeline(pair.second.hash());
 		}
@@ -3490,7 +3490,7 @@ void RenderForwardMobile::_mesh_compile_pipeline_for_surface(SceneShaderForwardM
 	bool emulate_point_size = p_shader->uses_point_size && scene_shader.emulate_point_size;
 	r_pipeline_key.vertex_format_id = mesh_storage->mesh_surface_get_vertex_format(p_mesh_surface, input_mask, p_instanced_surface, false, emulate_point_size);
 	r_pipeline_key.ubershader = true;
-	p_shader->pipeline_hash_map.compile_pipeline(r_pipeline_key, r_pipeline_key.hash(), p_source, r_pipeline_key.ubershader);
+	p_shader->pipeline_hash_map.compile_pipeline(r_pipeline_key, r_pipeline_key.hash(), p_source, !GLOBAL_GET_CACHED(bool, "rendering/mobile_renderer/pipelines_in_background"));
 
 	if (r_pipeline_pairs != nullptr) {
 		r_pipeline_pairs->push_back({ p_shader, r_pipeline_key });
@@ -3779,8 +3779,11 @@ RenderForwardMobile::RenderForwardMobile() {
 	global_pipeline_data_required.use_hdr_render_target = root_hdr_render_target;
 	global_pipeline_data_required.use_ldr_render_target = !root_hdr_render_target;
 
-	// The other kinds are added once a viewport is drawn so.
-	global_pipeline_data_required.color_pass_kinds = _color_pass_kind_bit(false, false);
+	// The other kinds are added once a viewport is drawn so. In the background nothing is made before the first frame, as only
+	// that says which kind it is: a headset's is not known here.
+	if (!bool(GLOBAL_GET("rendering/mobile_renderer/pipelines_in_background"))) {
+		global_pipeline_data_required.color_pass_kinds = _color_pass_kind_bit(false, false);
+	}
 }
 
 RenderForwardMobile::~RenderForwardMobile() {
