@@ -2267,6 +2267,14 @@ void RenderForwardMobile::_fill_render_list(RenderListType p_render_list, const 
 	near_plane.d += p_render_data->scene_data->cam_projection.get_z_near();
 	float z_max = p_render_data->scene_data->cam_projection.get_z_far() - p_render_data->scene_data->cam_projection.get_z_near();
 
+	// Drawing opaque geometry from near to far lets the depth test reject what is hidden, at the cost of more changes of shader and material.
+	const Vector3 cam_origin = p_render_data->scene_data->cam_transform.origin;
+	float near_to_far_scale = 0.0f;
+	if (p_render_list == RENDER_LIST_OPAQUE && p_pass_mode == PASS_MODE_COLOR && !p_render_data->scene_data->cam_orthogonal) {
+		const float near_to_far_step = GLOBAL_GET_CACHED(float, "rendering/mobile_renderer/near_to_far_step");
+		near_to_far_scale = near_to_far_step > 0.0f ? 1.0f / near_to_far_step : 0.0f;
+	}
+
 	RenderList *rl = &render_list[p_render_list];
 
 	// Parse any updates on our geometry, updates surface caches and such
@@ -2297,6 +2305,13 @@ void RenderForwardMobile::_fill_render_list(RenderListType p_render_list, const 
 			inst->depth = p_render_data->scene_data->cam_transform.origin.distance_to(center) - inst->sorting_offset;
 		}
 		uint32_t depth_layer = CLAMP(int(inst->depth * 16 / z_max), 0, 15);
+
+		// By the nearest point of its bounds, as a floor or a wall hides what is behind its near end.
+		uint32_t near_to_far_layer = 0;
+		if (near_to_far_scale > 0.0f) {
+			const Vector3 nearest = cam_origin.clamp(inst->transformed_aabb.position, inst->transformed_aabb.position + inst->transformed_aabb.size);
+			near_to_far_layer = uint32_t(CLAMP((cam_origin.distance_to(nearest) - inst->sorting_offset) * near_to_far_scale, 0.0f, 255.0f));
+		}
 
 		uint32_t flags = inst->base_flags; //fill flags if appropriate
 
@@ -2440,6 +2455,7 @@ void RenderForwardMobile::_fill_render_list(RenderListType p_render_list, const 
 			}
 
 			surf->sort.depth_layer = depth_layer;
+			surf->sort.near_to_far_layer = near_to_far_layer;
 
 			surf = surf->next;
 		}
@@ -3095,7 +3111,7 @@ void RenderForwardMobile::_geometry_instance_add_surface_with_material(GeometryI
 	sdcache->sort.surface_index = p_surface;
 	sdcache->sort.material_id_hi = (p_material_id & 0xFF000000) >> 24;
 	sdcache->sort.material_id_lo = (p_material_id & 0x00FFFFFF);
-	sdcache->sort.shader_id = p_shader_id;
+	sdcache->sort.shader_id = (p_shader_id & 0x00FFFFFF);
 	sdcache->sort.geometry_id = p_mesh.get_local_index();
 	sdcache->sort.priority = p_material->priority;
 

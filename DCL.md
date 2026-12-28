@@ -11,6 +11,7 @@ version.
 
 ## What is on `dcl/4.8`
 
+Twelve changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 Five changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 godotengine/godot.
 
@@ -20,6 +21,14 @@ godotengine/godot.
 | OpenXR on Android: ask for plain sRGB swapchain images | ours | no |
 | Mobile renderer: send instance data in push constants | ours | no |
 | Mobile renderer: more specialized shader versions | ours | no |
+| OpenXR: move a density map of Godot's own by how far the eyes look from its focus, not from the middle of the view | ours | no |
+| Occlusion culling with two eyes: cast the rays from where the eyes' joined view starts, not from the head | ours | no |
+| Vulkan: give a density map memory of its own, as Mesa's driver crashes when anything that shares it is unmapped | ours | no |
+| XR: make Godot's own density map again only when it changes, not every frame | ours | no |
+| Shadows: draw a light's again only when something in them changes, by its `shadow_caster_mask` | ours | no |
+| Mobile renderer: leave out the lights that cannot light a pixel, and the reflections of a surface that has none | ours | no |
+| Mobile renderer: look up the sky only where no reflection probe covers it | ours | no |
+| Mobile renderer: a setting to draw opaque geometry from near to far | ours | no |
 | Shaders: don't wait for jobs that no thread is left to do | ours | no |
 | Fix foveated rendering on Steam Frame | 124811 | no: open |
 | Don't store discardable attachments in pipeline-only render passes | 125686 | no: closed, as it was written with AI |
@@ -82,6 +91,10 @@ too, and exports the game.
 
 - Drawing straight into the headset's image needs MSAA and no tonemapping, glow or adjustments. With them Godot's usual way is
   used. The project setting `rendering/mobile_renderer/direct_output` turns it off.
+- Drawing opaque geometry from near to far is off until a project asks for it, with the size of a step in meters. The official
+  editor does not know the setting, so it goes into `project.godot` by hand: `mobile_renderer/near_to_far_step=0.5` under
+  `[rendering]`. In one game on a Steam Frame, steps of 0.25 and 1 took as long as 0.5.
+- The branch was tried as a whole, on Quest 3, and with Godot's fourteen changes on a Steam Frame.
 - The branch was tried as a whole, on Quest 3, and with Godot's fourteen changes on a Steam Frame. The change to the shaders'
   jobs came later, and was tried on a Quest 3 only.
 - A new Godot version gets a new branch from its stable tag. Our commits are carried over, without those Godot no longer needs:

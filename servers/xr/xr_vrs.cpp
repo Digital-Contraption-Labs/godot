@@ -99,9 +99,33 @@ Rect2i XRVRS::get_vrs_render_region() const {
 }
 
 void XRVRS::set_vrs_render_region(const Rect2i &p_vrs_render_region) {
+	// This is set every frame, and the texture is only made again for a region that is another one.
+	if (vrs_render_region == p_vrs_render_region) {
+		return;
+	}
 	vrs_render_region = p_vrs_render_region;
 	vrs_dirty = true;
 }
+
+#ifdef RD_ENABLED
+// Whether the focus of an eye is more than half a texel of the density map away from the one that the map was made for.
+// Some runtimes shift the views by a part of a pixel from frame to frame, which is no reason to make the map again.
+static bool _has_focus_moved(const Vector<Vector2> &p_made_for, const Vector<Vector2> &p_eye_foci, const Size2 &p_vrs_size) {
+	if (p_made_for.size() != p_eye_foci.size()) {
+		return true;
+	}
+
+	for (int i = 0; i < p_eye_foci.size(); i++) {
+		// A focus goes from -1 to 1 across the map.
+		const Vector2 moved = ((p_eye_foci[i] - p_made_for[i]) * p_vrs_size * 0.5).abs();
+		if (moved.x > 0.5 || moved.y > 0.5) {
+			return true;
+		}
+	}
+
+	return false;
+}
+#endif // RD_ENABLED
 
 RID XRVRS::make_vrs_texture(const Size2 &p_target_size, const Vector<Vector2> &p_eye_foci) {
 #ifdef RD_ENABLED
@@ -129,7 +153,7 @@ RID XRVRS::make_vrs_texture(const Size2 &p_target_size, const Vector<Vector2> &p
 	// For our standard VRS extension on Vulkan this means a maximum of 8x8.
 	// For the density map extension this scales depending on the max texel size.
 
-	if (target_size != vrs_sizei || eye_foci != p_eye_foci || vrs_dirty) {
+	if (target_size != vrs_sizei || _has_focus_moved(eye_foci, p_eye_foci, vrs_size) || vrs_dirty) {
 		// Out with the old.
 		if (vrs_texture.is_valid()) {
 			RS::get_singleton()->free_rid(vrs_texture);

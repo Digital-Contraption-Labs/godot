@@ -455,6 +455,15 @@ half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_
 
 #endif // SHADOWS_DISABLED
 
+// A light that does not reach a pixel, or that the surface there faces away from, adds nothing to it, and is left out
+// before its shadow and its color are looked up. Not if the material has light of its own from either.
+#if !defined(LIGHT_CODE_USED) && !defined(LIGHT_TRANSMITTANCE_USED)
+#define SKIP_LIGHTS_OUT_OF_REACH
+#if !defined(LIGHT_BACKLIGHT_USED) && !defined(LIGHT_RIM_USED) && !defined(LIGHT_CLEARCOAT_USED) && !defined(DIFFUSE_LAMBERT_WRAP) && !defined(DIFFUSE_TOON) && !defined(SPECULAR_TOON) && !defined(USE_SHADOW_TO_OPACITY)
+#define SKIP_LIGHTS_BEHIND
+#endif
+#endif
+
 half get_omni_attenuation(float distance, float inv_range, float decay) {
 	float nd = distance * inv_range;
 	nd *= nd;
@@ -487,6 +496,15 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	// Omni light attenuation.
 	vec3 light_rel_vec = omni_lights.data[idx].position - vertex;
 	float light_length = length(light_rel_vec);
+#ifdef SKIP_LIGHTS_OUT_OF_REACH
+	bool is_unlit = light_length * omni_lights.data[idx].inv_radius >= 1.0;
+#ifdef SKIP_LIGHTS_BEHIND
+	is_unlit = is_unlit || (dot(vec3(normal), light_rel_vec) <= 0.0 && !(sc_use_light_soft_shadows() && omni_lights.data[idx].size > 0.0));
+#endif
+	if (is_unlit) {
+		return;
+	}
+#endif
 	half omni_attenuation = get_omni_attenuation(light_length, omni_lights.data[idx].inv_radius, omni_lights.data[idx].attenuation);
 
 	// Compute size.
@@ -789,6 +807,15 @@ void light_process_spot(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	// Spot light attenuation.
 	vec3 light_rel_vec = spot_lights.data[idx].position - vertex;
 	float light_length = length(light_rel_vec);
+#ifdef SKIP_LIGHTS_OUT_OF_REACH
+	bool is_unlit = light_length * spot_lights.data[idx].inv_radius >= 1.0 || dot(-light_rel_vec, spot_lights.data[idx].direction) <= spot_lights.data[idx].cone_angle * light_length;
+#ifdef SKIP_LIGHTS_BEHIND
+	is_unlit = is_unlit || (dot(vec3(normal), light_rel_vec) <= 0.0 && !(sc_use_light_soft_shadows() && spot_lights.data[idx].size > 0.0));
+#endif
+	if (is_unlit) {
+		return;
+	}
+#endif
 	hvec3 light_rel_vec_norm = hvec3(light_rel_vec / light_length);
 	half spot_attenuation = get_omni_attenuation(light_length, spot_lights.data[idx].inv_radius, spot_lights.data[idx].attenuation);
 	vec3 spot_dir = spot_lights.data[idx].direction;
@@ -1332,7 +1359,8 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 		vec3 blend_axes_highp = abs(local_pos) - box_extents + axis_blend_distance;
 		hvec3 blend_axes = hvec3(blend_axes_highp / axis_blend_distance);
 		blend_axes = clamp(half(1.0) - blend_axes, hvec3(0.0), hvec3(1.0));
-		blend = pow(blend_axes.x * blend_axes.y * blend_axes.z, half(2.0));
+		blend = blend_axes.x * blend_axes.y * blend_axes.z;
+		blend *= blend;
 	}
 
 	vec2 border_size = scene_data_block.data.reflection_atlas_border_size;

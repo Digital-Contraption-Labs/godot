@@ -522,7 +522,8 @@ protected:
 				uint64_t material_id_hi : 8;
 
 				uint64_t material_id_lo : 24;
-				uint64_t shader_id : 32;
+				uint64_t shader_id : 24;
+				uint64_t near_to_far_layer : 8; // Zero unless `rendering/mobile_renderer/near_to_far_step` is set.
 				uint64_t priority : 8;
 			};
 		} sort;
