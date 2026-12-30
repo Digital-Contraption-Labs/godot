@@ -180,6 +180,7 @@ class RenderingDeviceDriverVulkan : public RenderingDeviceDriver {
 	DeviceFunctions device_functions;
 
 	struct PendingFlushes {
+		BinaryMutex mutex; // A frame may be submitted while the next one is already being written.
 		LocalVector<VmaAllocation> allocations;
 		LocalVector<VkDeviceSize> offsets;
 		LocalVector<VkDeviceSize> sizes;
@@ -388,6 +389,8 @@ private:
 public:
 	virtual CommandQueueID command_queue_create(CommandQueueFamilyID p_cmd_queue_family, bool p_identify_as_main_queue = false) override final;
 	virtual Error command_queue_execute_and_present(CommandQueueID p_cmd_queue, VectorView<SemaphoreID> p_wait_semaphores, VectorView<CommandBufferID> p_cmd_buffers, VectorView<SemaphoreID> p_cmd_semaphores, FenceID p_cmd_fence, VectorView<SwapChainID> p_swap_chains) override final;
+	virtual void command_queue_lock(CommandQueueID p_cmd_queue) override final;
+	virtual void command_queue_unlock(CommandQueueID p_cmd_queue) override final;
 	virtual void command_queue_free(CommandQueueID p_cmd_queue) override final;
 
 private:

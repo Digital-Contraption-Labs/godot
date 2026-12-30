@@ -680,11 +680,11 @@ RID RenderSceneBuffersRD::get_color_msaa_subsampled() {
 	return create_texture_from_format(RB_SCOPE_BUFFERS, RB_TEX_COLOR_MSAA_SUBSAMPLED, tf);
 }
 
-RID RenderSceneBuffersRD::get_color_msaa_direct(bool p_subsampled) {
+RID RenderSceneBuffersRD::get_color_msaa_direct(RD::DataFormat p_format, bool p_subsampled) {
 	ERR_FAIL_COND_V(msaa_3d == RSE::VIEWPORT_MSAA_DISABLED, RID());
 
 	RD::TextureFormat tf;
-	tf.format = RD::DATA_FORMAT_R8G8B8A8_SRGB;
+	tf.format = p_format;
 	if (view_count > 1) {
 		tf.texture_type = RD::TEXTURE_TYPE_2D_ARRAY;
 	}

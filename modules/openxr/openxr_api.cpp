@@ -40,6 +40,7 @@
 #include "core/os/memory.h"
 #include "core/profiling/profiling.h"
 #include "core/version.h"
+#include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/rendering/rendering_server_globals.h"
 
@@ -65,6 +66,7 @@
 #include "extensions/platform/openxr_d3d12_extension.h"
 #endif
 
+#include "extensions/openxr_android_thread_settings_extension.h"
 #include "extensions/openxr_composition_layer_depth_extension.h"
 #include "extensions/openxr_debug_utils_extension.h"
 #include "extensions/openxr_eye_gaze_interaction.h"
@@ -275,6 +277,15 @@ bool OpenXRAPI::OpenXRSwapChainInfo::release() {
 	}
 
 	return true;
+}
+
+XrSwapchain OpenXRAPI::OpenXRSwapChainInfo::hand_over() {
+	if (!image_acquired) {
+		return XR_NULL_HANDLE;
+	}
+
+	image_acquired = false;
+	return swapchain;
 }
 
 RID OpenXRAPI::OpenXRSwapChainInfo::get_image() {
@@ -1030,6 +1041,9 @@ bool OpenXRAPI::is_reference_space_supported(XrReferenceSpaceType p_reference_sp
 bool OpenXRAPI::setup_play_space() {
 	ERR_FAIL_COND_V(session == XR_NULL_HANDLE, false);
 
+	// The old one is destroyed here.
+	wait_for_submitted_frame();
+
 	XrPosef identityPose = {
 		{ 0.0, 0.0, 0.0, 1.0 },
 		{ 0.0, 0.0, 0.0 }
@@ -1341,7 +1355,8 @@ bool OpenXRAPI::create_main_swapchains(const Size2i &p_size) {
 		XrSwapchainUsageFlags color_usage = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT;
 #ifdef ANDROID_ENABLED
 		// Drawn into directly (see RenderForwardMobile): no other view is needed, and images without one are compressed.
-		if (GLOBAL_GET("rendering/mobile_renderer/direct_output") && OS::get_singleton()->get_current_rendering_method() == "mobile") {
+		// Not with debanding: it has to write the very values that are stored.
+		if (GLOBAL_GET("rendering/mobile_renderer/direct_output") && !GLOBAL_GET("rendering/anti_aliasing/quality/use_debanding") && OS::get_singleton()->get_current_rendering_method() == "mobile") {
 			color_usage &= ~XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT;
 		}
 #endif
@@ -1400,6 +1415,7 @@ void OpenXRAPI::destroy_session() {
 	// in a separate rendering thread and if so,
 	// if we need to wait for completion.
 	// We could be pulling the rug from underneath rendering...
+	wait_for_submitted_frame();
 
 	if (running) {
 		if (session != XR_NULL_HANDLE) {
@@ -1559,6 +1575,8 @@ bool OpenXRAPI::on_state_stopping() {
 	}
 
 	if (running) {
+		wait_for_submitted_frame();
+
 		if (!is_spatial_container_enabled()) {
 			XrResult result = xrEndSession(session);
 			if (XR_FAILED(result)) {
@@ -2807,6 +2825,17 @@ void OpenXRAPI::pre_render() {
 	// Must be called from rendering thread!
 	ERR_NOT_ON_RENDER_THREAD;
 
+	if (submitted_frame.pending) {
+		// The runtime wants to have a frame before the next one begins.
+		wait_for_submitted_frame();
+		submitted_frame.pending = false;
+		if (XR_FAILED(submitted_frame.result)) {
+			report_frame_loop_error(render_state.last_end_frame_error, submitted_frame.result, "failed to end frame");
+		} else {
+			render_state.last_end_frame_error = XR_SUCCESS;
+		}
+	}
+
 	if (!render_state.running) {
 		return;
 	}
@@ -2834,6 +2863,67 @@ void OpenXRAPI::pre_render() {
 
 	for (OpenXRExtensionWrapper *wrapper : registered_extension_wrappers) {
 		wrapper->on_pre_render();
+	}
+
+	RenderingDevice *rendering_device = RenderingDevice::get_singleton();
+	if (rendering_device != nullptr && GLOBAL_GET_CACHED(bool, "xr/openxr/end_frames_on_thread") && OS::get_singleton()->get_current_rendering_driver_name() == "vulkan") {
+		rendering_device->submit_next_frame_on_thread();
+	}
+}
+
+bool OpenXRAPI::_can_end_frame_on_thread() const {
+	if (is_spatial_container_enabled() || !render_state.should_render || !render_state.view_pose_valid || !render_state.main_swapchains[OPENXR_SWAPCHAIN_COLOR].is_image_acquired()) {
+		return false;
+	}
+
+	// More views than ours, and other layers than ours, have images that are released here. That has to come after the frame's submission.
+	if (render_state.view_count != render_state.primary_view_count) {
+		return false;
+	}
+	for (OpenXRExtensionWrapper *extension : composition_layer_providers) {
+		if (extension->get_composition_layer_count() > 0) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void OpenXRAPI::_end_submitted_frame(void *p_openxr_api) {
+	OpenXRAPI *openxr_api = static_cast<OpenXRAPI *>(p_openxr_api);
+	SubmittedFrame &submitted = openxr_api->submitted_frame;
+
+	if (submitted.thread_known_to != openxr_api->session && submitted.ended_by != Thread::get_caller_id()) {
+		// A frame waits for this thread: the runtime should know. For the runtime it is the one that renders.
+		submitted.thread_known_to = openxr_api->session;
+		OpenXRAndroidThreadSettingsExtension *thread_settings = OpenXRAndroidThreadSettingsExtension::get_singleton();
+		if (thread_settings != nullptr) {
+			thread_settings->set_application_thread_type(OpenXRAndroidThreadSettingsExtension::THREAD_TYPE_RENDERER_MAIN);
+		}
+	}
+
+	// The runtime may submit to our queue.
+	RenderingDevice *rendering_device = RenderingDevice::get_singleton();
+	rendering_device->main_queue_lock();
+
+	for (XrSwapchain swapchain : submitted.swapchains) {
+		if (swapchain != XR_NULL_HANDLE) {
+			XrSwapchainImageReleaseInfo release_info = {
+				XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO, // type
+				nullptr // next
+			};
+			openxr_api->xrReleaseSwapchainImage(swapchain, &release_info);
+		}
+	}
+	submitted.result = openxr_api->xrEndFrame(openxr_api->session, &submitted.end_info);
+
+	rendering_device->main_queue_unlock();
+}
+
+void OpenXRAPI::wait_for_submitted_frame() {
+	RenderingDevice *rendering_device = RenderingDevice::get_singleton();
+	if (rendering_device != nullptr) {
+		rendering_device->wait_for_submission();
 	}
 }
 
@@ -3020,6 +3110,12 @@ void OpenXRAPI::end_frame() {
 		}
 	}
 
+	RenderingDevice *rendering_device = RenderingDevice::get_singleton();
+	const bool on_thread = rendering_device != nullptr && rendering_device->is_submission_pending() && _can_end_frame_on_thread();
+	if (!on_thread) {
+		wait_for_submitted_frame();
+	}
+
 	Rect2i new_render_region = get_combined_render_region();
 
 	for (uint32_t v = 0; v < render_state.primary_view_count; v++) {
@@ -3070,7 +3166,9 @@ void OpenXRAPI::end_frame() {
 
 	// release our swapchain image if we acquired it
 	for (int i = 0; i < OPENXR_SWAPCHAIN_MAX; i++) {
-		if (render_state.main_swapchains[i].is_image_acquired()) {
+		if (on_thread) {
+			submitted_frame.swapchains[i] = render_state.main_swapchains[i].hand_over();
+		} else if (render_state.main_swapchains[i].is_image_acquired()) {
 			render_state.main_swapchains[i].release();
 		}
 	}
@@ -3164,6 +3262,20 @@ void OpenXRAPI::end_frame() {
 		is_spatial_container_enabled() ? 0 : static_cast<uint32_t>(layers_list.size()), // layerCount
 		is_spatial_container_enabled() ? nullptr : layers_list.ptr() // layers
 	};
+
+	if (on_thread) {
+		submitted_frame.layer = (const XrCompositionLayerBaseHeader *)&render_state.projection_layer; // There is no other, or we would not be here.
+		submitted_frame.end_info = frame_end_info;
+		submitted_frame.end_info.layerCount = 1;
+		submitted_frame.end_info.layers = &submitted_frame.layer;
+		submitted_frame.ended_by = Thread::get_caller_id();
+		submitted_frame.pending = true;
+		rendering_device->call_after_submission(&OpenXRAPI::_end_submitted_frame, this);
+
+		end_debug_label_region(); // Session frame #
+		return;
+	}
+
 	result = xrEndFrame(session, &frame_end_info);
 	if (XR_FAILED(result)) {
 		report_frame_loop_error(render_state.last_end_frame_error, result, "failed to end frame");

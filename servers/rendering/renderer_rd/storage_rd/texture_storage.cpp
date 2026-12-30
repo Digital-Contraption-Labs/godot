@@ -4961,6 +4961,21 @@ RID TextureStorage::render_target_get_rd_texture_slice(RID p_render_target, uint
 	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL_V(rt, RID());
 
+	if (rt->overridden.color.is_valid()) {
+		if (rt->view_count == 1) {
+			return rt->overridden.color;
+		}
+
+		ERR_FAIL_UNSIGNED_INDEX_V(p_layer, rt->view_count, RID());
+		RenderTarget::RTOverridden::SliceKey key(rt->overridden.color, p_layer);
+
+		if (!rt->overridden.cached_slices.has(key)) {
+			rt->overridden.cached_slices[key] = RD::get_singleton()->texture_create_shared_from_slice(RD::TextureView(), rt->overridden.color, p_layer, 0);
+		}
+
+		return rt->overridden.cached_slices[key];
+	}
+
 	if (rt->view_count == 1) {
 		return rt->color;
 	} else {
