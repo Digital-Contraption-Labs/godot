@@ -11,8 +11,7 @@ version.
 
 ## What is on `dcl/4.8`
 
-Twelve changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
-Five changes of our own, and fourteen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
+Fourteen changes of our own, and seventeen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 godotengine/godot.
 
 | Change | From | Godot has it |
@@ -29,6 +28,7 @@ godotengine/godot.
 | Mobile renderer: leave out the lights that cannot light a pixel, and the reflections of a surface that has none | ours | no |
 | Mobile renderer: look up the sky only where no reflection probe covers it | ours | no |
 | Mobile renderer: a setting to draw opaque geometry from near to far | ours | no |
+| Mobile renderer: keep the surfaces of what baked light falls on, instead of making them again every frame | ours | no |
 | Shaders: don't wait for jobs that no thread is left to do | ours | no |
 | Fix foveated rendering on Steam Frame | 124811 | no: open |
 | Don't store discardable attachments in pipeline-only render passes | 125686 | no: closed, as it was written with AI |
@@ -44,6 +44,9 @@ godotengine/godot.
 | Avoid calling `particles_is_inactive` in GPUParticles3D to avoid RenderingServer stalls | 126047 | yes, for 4.9 |
 | Fix bugs and mismatches in object/draw call accounting | 126462 | yes, for 4.9 |
 | Fix positional shadows redrawing every frame when no better atlas slot is free | 125577 | no: open |
+| Take RenderingDevice ownership back after the render thread exits | 126350 | yes, for 4.9 |
+| Queue `RenderingServer::tick()` and `pre_draw()` to the render thread | 125355 | yes, for 4.9 |
+| Move rendering server thread loop to its own thread instead of using a pump task | 126599 | yes, for 4.9 |
 
 ## Building the Android library
 
