@@ -30,6 +30,8 @@
 
 #include "jolt_job_system.h"
 
+#include "../jolt_project_settings.h"
+
 #include "core/debugger/engine_debugger.h"
 #include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
@@ -107,7 +109,7 @@ void JoltJobSystem::Job::queue() {
 }
 
 int JoltJobSystem::GetMaxConcurrency() const {
-	return thread_count;
+	return step_concurrency;
 }
 
 JPH::JobHandle JoltJobSystem::CreateJob(const char *p_name, JPH::ColorArg p_color, const JPH::JobSystem::JobFunction &p_job_function, JPH::uint32 p_dependency_count) {
@@ -139,6 +141,12 @@ JPH::JobHandle JoltJobSystem::CreateJob(const char *p_name, JPH::ColorArg p_colo
 }
 
 void JoltJobSystem::QueueJob(JPH::JobSystem::Job *p_job) {
+	if (step_concurrency == 1) {
+		// Run it right here, as Jolt's own `JobSystemSingleThreaded` does. No thread is woken, and there is no task to wait for.
+		p_job->Execute();
+		return;
+	}
+
 	static_cast<Job *>(p_job)->queue();
 }
 
@@ -164,8 +172,18 @@ JoltJobSystem::JoltJobSystem() :
 	jobs.Init(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsJobs);
 }
 
-void JoltJobSystem::pre_step() {
-	// Nothing to do.
+void JoltJobSystem::pre_step(int p_active_body_count) {
+	step_concurrency = thread_count;
+
+	if (JoltProjectSettings::max_threads > 0) {
+		step_concurrency = MIN(step_concurrency, JoltProjectSettings::max_threads);
+	}
+
+	// Every thread has a fixed price, as Jolt creates jobs for each, however little there is to solve. With few bodies awake that
+	// is more than all of their work.
+	if (JoltProjectSettings::single_thread_max_active_bodies > 0 && p_active_body_count <= JoltProjectSettings::single_thread_max_active_bodies) {
+		step_concurrency = 1;
+	}
 }
 
 void JoltJobSystem::post_step() {

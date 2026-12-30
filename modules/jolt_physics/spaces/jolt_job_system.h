@@ -82,6 +82,9 @@ class JoltJobSystem final : public JPH::JobSystemWithBarrier {
 
 	int thread_count = 0;
 
+	// How many jobs of one kind the current step is split into at most. With 1 no job goes to another thread.
+	int step_concurrency = 1;
+
 	virtual int GetMaxConcurrency() const override;
 
 	virtual JPH::JobHandle CreateJob(const char *p_name, JPH::ColorArg p_color, const JPH::JobSystem::JobFunction &p_job_function, JPH::uint32 p_dependency_count = 0) override;
@@ -94,7 +97,7 @@ class JoltJobSystem final : public JPH::JobSystemWithBarrier {
 public:
 	JoltJobSystem();
 
-	void pre_step();
+	void pre_step(int p_active_body_count);
 	void post_step();
 
 #ifdef DEBUG_ENABLED
