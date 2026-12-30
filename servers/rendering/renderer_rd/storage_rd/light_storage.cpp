@@ -1632,6 +1632,8 @@ int LightStorage::reflection_atlas_get_size(RID p_ref_atlas) const {
 /* REFLECTION PROBE INSTANCE */
 
 RID LightStorage::reflection_probe_instance_create(RID p_probe) {
+	reflection_probes_used = true;
+
 	ReflectionProbeInstance rpi;
 	rpi.probe = p_probe;
 	rpi.forward_id = ForwardIDStorage::get_singleton()->allocate_forward_id(FORWARD_ID_TYPE_REFLECTION_PROBE);
@@ -2357,6 +2359,8 @@ void LightStorage::lightmap_set_specular_intensity(RID p_lightmap, float p_inten
 /* LIGHTMAP INSTANCE */
 
 RID LightStorage::lightmap_instance_create(RID p_lightmap) {
+	lightmaps_used = true;
+
 	LightmapInstance li;
 	li.lightmap = p_lightmap;
 	return lightmap_instance_owner.make_rid(li);
@@ -2928,4 +2932,12 @@ bool LightStorage::get_shadow_cubemaps_used() const {
 
 bool LightStorage::get_shadow_dual_paraboloid_used() const {
 	return shadow_dual_paraboloid_used;
+}
+
+bool LightStorage::get_reflection_probes_used() const {
+	return reflection_probes_used;
+}
+
+bool LightStorage::get_lightmaps_used() const {
+	return lightmaps_used;
 }

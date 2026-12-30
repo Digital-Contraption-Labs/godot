@@ -692,6 +692,23 @@ public:
 		bool can_use_lightmap = false;
 	};
 
+	// The ways to draw the color passes of a viewport: all of them take pipelines of their own.
+	enum ColorPassKind {
+		COLOR_PASS_KIND_MONO,
+		COLOR_PASS_KIND_MONO_VRS,
+		COLOR_PASS_KIND_MULTIVIEW,
+		COLOR_PASS_KIND_MULTIVIEW_VRS,
+		COLOR_PASS_KIND_MAX,
+	};
+
+	static uint32_t _color_pass_kind_bit(bool p_multiview, bool p_vrs) {
+		if (p_multiview) {
+			return 1u << (p_vrs ? COLOR_PASS_KIND_MULTIVIEW_VRS : COLOR_PASS_KIND_MULTIVIEW);
+		} else {
+			return 1u << (p_vrs ? COLOR_PASS_KIND_MONO_VRS : COLOR_PASS_KIND_MONO);
+		}
+	}
+
 	struct GlobalPipelineData {
 		union {
 			uint32_t key;
@@ -706,7 +723,7 @@ public:
 				uint32_t use_32_bit_shadows : 1;
 				uint32_t use_shadow_cubemaps : 1;
 				uint32_t use_shadow_dual_paraboloid : 1;
-				uint32_t use_vrs : 1;
+				uint32_t color_pass_kinds : COLOR_PASS_KIND_MAX; // A bit for each ColorPassKind that is drawn.
 				uint32_t use_subpass_post_pass : 1;
 				uint32_t use_separate_post_pass : 1;
 				uint32_t use_hdr_render_target : 1;

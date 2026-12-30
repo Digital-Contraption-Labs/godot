@@ -37,6 +37,7 @@
 #include "core/templates/rb_map.h"
 #include "core/templates/rb_set.h"
 #include "core/templates/rid.h"
+#include "core/templates/safe_refcount.h"
 #include "core/templates/vector.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server_enums.h"
@@ -54,8 +55,54 @@ private:
 	LocalVector<Pair<uint32_t, RID>> compiled_queue;
 	Mutex compiled_queue_mutex;
 	RBSet<uint32_t> compilation_set;
-	HashMap<uint32_t, WorkerThreadPool::TaskID> compilation_tasks;
 	Mutex local_mutex;
+
+	// A pipeline that was asked for. It is made by whoever claims it first: the task that was queued for it, or the thread that
+	// has to draw with it, if no other thread has come to that task yet. The map and the task hold on to it until they are done.
+	struct Compilation {
+		Key key;
+		CreationClass *creation_object = nullptr;
+		CreationFunction creation_function = nullptr;
+		WorkerThreadPool::TaskID task_id = WorkerThreadPool::INVALID_TASK_ID;
+		SafeNumeric<uint32_t> claims;
+		SafeRefCount references;
+
+		bool claim() {
+			return claims.increment() == 1;
+		}
+
+		void create_pipeline() {
+			(creation_object->*creation_function)(key);
+		}
+
+		void release() {
+			if (references.unref()) {
+				memdelete(this);
+			}
+		}
+
+		void run_task(uint32_t p_unused) {
+			// Whoever has claimed it already may have freed the creation object since.
+			if (claim()) {
+				create_pipeline();
+			}
+			release();
+		}
+	};
+
+	HashMap<uint32_t, Compilation *> compilations_pending;
+
+	// Must be called with `local_mutex` locked. The caller has to release what is returned.
+	Compilation *_take_pending_compilation(uint32_t p_key_hash) {
+		typename HashMap<uint32_t, Compilation *>::Iterator it = compilations_pending.find(p_key_hash);
+		if (it == compilations_pending.end()) {
+			return nullptr;
+		}
+
+		Compilation *compilation = it->value;
+		compilations_pending.remove(it);
+		return compilation;
+	}
 
 	bool _add_new_pipelines_to_map() {
 		thread_local Vector<uint32_t> hashes_added;
@@ -74,9 +121,9 @@ private:
 		{
 			MutexLock local_lock(local_mutex);
 			for (uint32_t hash : hashes_added) {
-				HashMap<uint32_t, WorkerThreadPool::TaskID>::Iterator task_it = compilation_tasks.find(hash);
-				if (task_it != compilation_tasks.end()) {
-					compilation_tasks.remove(task_it);
+				Compilation *compilation = _take_pending_compilation(hash);
+				if (compilation != nullptr) {
+					compilation->release();
 				}
 			}
 		}
@@ -84,14 +131,20 @@ private:
 		return !hashes_added.is_empty();
 	}
 
-	void _wait_for_all_pipelines() {
+	// Calls off the pipelines that no thread has begun with, and waits for the others.
+	void _finish_all_pipelines() {
 		thread_local LocalVector<WorkerThreadPool::TaskID> tasks_to_wait;
 		tasks_to_wait.clear();
 		{
 			MutexLock local_lock(local_mutex);
-			for (KeyValue<uint32_t, WorkerThreadPool::TaskID> key_value : compilation_tasks) {
-				tasks_to_wait.push_back(key_value.value);
+			for (KeyValue<uint32_t, Compilation *> key_value : compilations_pending) {
+				if (!key_value.value->claim()) {
+					tasks_to_wait.push_back(key_value.value->task_id);
+				}
+				key_value.value->release();
 			}
+
+			compilations_pending.clear();
 		}
 
 		for (WorkerThreadPool::TaskID task_id : tasks_to_wait) {
@@ -148,12 +201,19 @@ public:
 #endif
 
 		// Queue a background compilation task.
-		WorkerThreadPool::TaskID task_id = WorkerThreadPool::get_singleton()->add_template_task(creation_object, creation_function, p_key, p_high_priority, "PipelineCompilation");
-		compilation_tasks.insert(p_key_hash, task_id);
+		Compilation *compilation = memnew(Compilation);
+		compilation->key = p_key;
+		compilation->creation_object = creation_object;
+		compilation->creation_function = creation_function;
+		compilation->references.init(2);
+		compilation->task_id = WorkerThreadPool::get_singleton()->add_template_task(compilation, &Compilation::run_task, uint32_t(0), p_high_priority, "PipelineCompilation");
+		compilations_pending.insert(p_key_hash, compilation);
 	}
 
+	// Returns once the pipeline is there, if it was asked for. If no thread has begun with it, the calling one makes it: it would
+	// have to wait for all that was asked for earlier else.
 	void wait_for_pipeline(uint32_t p_key_hash) {
-		WorkerThreadPool::TaskID task_id_to_wait = WorkerThreadPool::INVALID_TASK_ID;
+		Compilation *compilation = nullptr;
 
 		{
 			MutexLock local_lock(local_mutex);
@@ -162,17 +222,20 @@ public:
 				return;
 			}
 
-			HashMap<uint32_t, WorkerThreadPool::TaskID>::Iterator task_it = compilation_tasks.find(p_key_hash);
-			if (task_it != compilation_tasks.end()) {
-				// Wait for and remove the compilation task if it exists.
-				task_id_to_wait = task_it->value;
-				compilation_tasks.remove(task_it);
-			}
+			compilation = _take_pending_compilation(p_key_hash);
 		}
 
-		if (task_id_to_wait != WorkerThreadPool::INVALID_TASK_ID) {
-			WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id_to_wait);
+		if (compilation == nullptr) {
+			return;
 		}
+
+		if (compilation->claim()) {
+			compilation->create_pipeline();
+		} else {
+			WorkerThreadPool::get_singleton()->wait_for_task_completion(compilation->task_id);
+		}
+
+		compilation->release();
 	}
 
 	// Retrieve a pipeline. It'll return an empty pipeline if it's not available yet, but it'll be guaranteed to succeed if 'wait for compilation' is true and stall as necessary. Source is just an optional number to aid debugging.
@@ -212,7 +275,7 @@ public:
 
 	// Delete all cached pipelines. Can stall if background compilation is in progress.
 	void clear_pipelines() {
-		_wait_for_all_pipelines();
+		_finish_all_pipelines();
 		_add_new_pipelines_to_map();
 
 		for (KeyValue<uint32_t, RID> entry : hash_map) {
