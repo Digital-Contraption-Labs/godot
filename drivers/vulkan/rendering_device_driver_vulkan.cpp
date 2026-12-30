@@ -2227,6 +2227,7 @@ void RenderingDeviceDriverVulkan::buffer_flush(BufferID p_buffer) {
 	const bool needs_flushing = !(mem_props_flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
 	if (needs_flushing) {
+		MutexLock lock(pending_flushes.mutex);
 		if (buf_info->is_dynamic()) {
 			pending_flushes.allocations.push_back(buf_info->allocation.handle);
 			pending_flushes.offsets.push_back(buf_info->frame_idx * buf_info->size);
@@ -2591,7 +2592,8 @@ RDD::TextureID RenderingDeviceDriverVulkan::texture_create_shared(TextureID p_or
 	if (enabled_device_extension_names.has(VK_KHR_MAINTENANCE_2_EXTENSION_NAME)) {
 		// May need to make VK_KHR_maintenance2 mandatory and thus has Vulkan 1.1 be our minimum supported version
 		// if we require setting this information. Vulkan 1.0 may simply not care.
-		if (image_view_create_info.format != owner_tex_info->vk_view_create_info.format) {
+		// The usage of an image that an extension created (OpenXR) isn't known. Its view takes it from the image then.
+		if (image_view_create_info.format != owner_tex_info->vk_view_create_info.format && owner_tex_info->vk_create_info.usage != 0) {
 			VkImageViewUsageCreateInfo *usage_info = ALLOCA_SINGLE(VkImageViewUsageCreateInfo);
 			*usage_info = {};
 			usage_info->sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
@@ -3309,16 +3311,19 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 		wait_semaphores_stages.push_back(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
 	}
 
-	if (!pending_flushes.allocations.is_empty()) {
-		// We must do this now, even if p_cmd_buffers is empty; because afterwards pending_flushes.allocations
-		// could become dangling. We cannot delay this call for the next frame(s).
-		err = vmaFlushAllocations(allocator, pending_flushes.allocations.size(),
-				pending_flushes.allocations.ptr(), pending_flushes.offsets.ptr(),
-				pending_flushes.sizes.ptr());
-		pending_flushes.allocations.clear();
-		pending_flushes.offsets.clear();
-		pending_flushes.sizes.clear();
-		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED, vformat("Couldn't flush Vulkan memory allocations (VkResult error %d).", err));
+	{
+		MutexLock lock(pending_flushes.mutex);
+		if (!pending_flushes.allocations.is_empty()) {
+			// We must do this now, even if p_cmd_buffers is empty; because afterwards pending_flushes.allocations
+			// could become dangling. We cannot delay this call for the next frame(s).
+			err = vmaFlushAllocations(allocator, pending_flushes.allocations.size(),
+					pending_flushes.allocations.ptr(), pending_flushes.offsets.ptr(),
+					pending_flushes.sizes.ptr());
+			pending_flushes.allocations.clear();
+			pending_flushes.offsets.clear();
+			pending_flushes.sizes.clear();
+			ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED, vformat("Couldn't flush Vulkan memory allocations (VkResult error %d).", err));
+		}
 	}
 
 	if (p_cmd_buffers.size() > 0) {
@@ -3456,6 +3461,16 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 	}
 
 	return OK;
+}
+
+void RenderingDeviceDriverVulkan::command_queue_lock(CommandQueueID p_cmd_queue) {
+	CommandQueue *command_queue = (CommandQueue *)(p_cmd_queue.id);
+	queue_families[command_queue->queue_family][command_queue->queue_index].submit_mutex.lock();
+}
+
+void RenderingDeviceDriverVulkan::command_queue_unlock(CommandQueueID p_cmd_queue) {
+	CommandQueue *command_queue = (CommandQueue *)(p_cmd_queue.id);
+	queue_families[command_queue->queue_family][command_queue->queue_index].submit_mutex.unlock();
 }
 
 void RenderingDeviceDriverVulkan::command_queue_free(CommandQueueID p_cmd_queue) {

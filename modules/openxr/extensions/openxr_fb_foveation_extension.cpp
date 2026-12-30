@@ -278,6 +278,8 @@ void OpenXRFBFoveationExtension::_update_profile_rt() {
 	OpenXRAPI *openxr_api = OpenXRAPI::get_singleton();
 	ERR_FAIL_NULL(openxr_api);
 
+	openxr_api->wait_for_submitted_frame();
+
 	XrSwapchain main_color_swapchain = openxr_api->get_color_swapchain();
 	if (main_color_swapchain == XR_NULL_HANDLE) {
 		// Our swapchain hasn't been created yet, we'll call this again once it has.

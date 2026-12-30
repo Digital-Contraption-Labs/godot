@@ -38,6 +38,7 @@
 #include "core/math/projection.h"
 #include "core/math/transform_3d.h"
 #include "core/math/vector2.h"
+#include "core/os/thread.h"
 #include "core/string/ustring.h"
 #include "core/templates/rid_owner.h"
 #include "core/templates/vector.h"
@@ -78,6 +79,7 @@ public:
 
 		bool acquire(bool &r_should_render);
 		bool release();
+		XrSwapchain hand_over(); // Whoever gets it releases the image.
 		RID get_image();
 		RID get_density_map();
 	};
@@ -412,6 +414,21 @@ private:
 		OpenXRSwapChainInfo main_swapchains[OPENXR_SWAPCHAIN_MAX];
 	} render_state;
 
+	// A frame that is handed to the runtime by the thread that submits it to the GPU, see RenderingDevice::submit_next_frame_on_thread().
+	// What it points to in the render state changes only after wait_for_submitted_frame().
+	struct SubmittedFrame {
+		bool pending = false;
+		XrSwapchain swapchains[OPENXR_SWAPCHAIN_MAX] = {};
+		const XrCompositionLayerBaseHeader *layer = nullptr;
+		XrFrameEndInfo end_info = {};
+		XrResult result = XR_SUCCESS;
+		Thread::ID ended_by = Thread::UNASSIGNED_ID;
+		XrSession thread_known_to = XR_NULL_HANDLE;
+	} submitted_frame;
+
+	bool _can_end_frame_on_thread() const;
+	static void _end_submitted_frame(void *p_openxr_api);
+
 	static void _allocate_view_buffers_rt(uint32_t p_view_count, uint32_t p_primary_view_count, bool p_submit_depth_buffer);
 	static void _set_render_session_running_rt(bool p_is_running);
 	static void _set_render_display_info_rt(XrTime p_predicted_display_time, bool p_should_render);
@@ -435,6 +452,8 @@ private:
 
 public:
 	void update_main_swapchain_size();
+	// For everything that must not happen while the runtime is being handed a frame. Can be called from any thread.
+	void wait_for_submitted_frame();
 
 	XrVersion get_openxr_version() const { return openxr_version; }
 	XrInstance get_instance() const { return instance; }

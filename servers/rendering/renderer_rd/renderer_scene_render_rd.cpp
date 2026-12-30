@@ -488,6 +488,11 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 	bool using_scaling_pass = spatial_upscaler || ((use_fxaa || use_smaa) && (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_NEAREST));
 
 	RID render_target = rb->get_render_target();
+
+	// The hardware converts whatever is written into an image that is sRGB itself (XR on Android). SMAA writes colors that are
+	// converted already, so they have to be copied into such an image, and turned back into linear ones on the way.
+	const bool srgb_target = texture_storage->render_target_is_srgb(render_target);
+	using_scaling_pass = using_scaling_pass || (use_smaa && srgb_target);
 	RID color_texture = use_upscaled_texture ? rb->get_upscaled_texture() : rb->get_internal_texture();
 	Size2i color_size = use_upscaled_texture ? target_size : rb->get_internal_size();
 
@@ -749,7 +754,7 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 		tonemap.use_color_correction = false;
 		tonemap.use_1d_color_correction = false;
 		tonemap.color_correction_texture = texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE);
-		tonemap.convert_to_srgb = !using_hdr && !texture_storage->render_target_is_srgb(render_target);
+		tonemap.convert_to_srgb = !using_hdr && (!srgb_target || using_scaling_pass);
 
 		if (can_use_effects && p_render_data->environment.is_valid()) {
 			tonemap.use_bcs = environment_get_adjustments_enabled(p_render_data->environment);
@@ -793,7 +798,9 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 
 		tonemap.debanding_mode = RendererRD::ToneMapper::TonemapSettings::DebandingMode::DEBANDING_MODE_DISABLED;
 		if (rb->get_use_debanding() && !using_hdr) {
-			if (use_smaa) {
+			if (srgb_target && !using_scaling_pass) {
+				WARN_PRINT_ONCE("Debanding of an XR viewport on Android has to be on in the project settings when the app starts.");
+			} else if (use_smaa) {
 				// SMAA will apply 8-bit debanding.
 				if (!can_use_storage) {
 					// When can_use_storage is false, the intermediate destination buffer will be 10 bit, so
@@ -864,19 +871,28 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 	if (rb.is_valid() && using_scaling_pass) {
 		RD::get_singleton()->draw_command_begin_label(spatial_upscaler ? spatial_upscaler->get_label() : "3D Viewport Scaling");
 
+		// An upscaler's compute shader can't write into an image of the XR runtime: it gets an image of ours, which is copied below.
+		const bool copy_upscaled = spatial_upscaler && texture_storage->render_target_get_override_color(render_target).is_valid();
+
 		if (spatial_upscaler) {
 			spatial_upscaler->ensure_context(rb);
 
+			if (copy_upscaled) {
+				rb->create_texture(SNAME("SpatialUpscaler"), SNAME("destination"), rb->get_base_data_format(), RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT, RD::TEXTURE_SAMPLES_1, rb->get_target_size());
+			}
+
 			for (uint32_t v = 0; v < rb->get_view_count(); v++) {
 				RID source_texture = rb->get_texture_slice(use_smaa ? SNAME("SMAA") : SNAME("Tonemapper"), SNAME("destination"), v, 0);
-				RID dest_texture = texture_storage->render_target_get_rd_texture_slice(render_target, v);
+				RID dest_texture = copy_upscaled ? rb->get_texture_slice(SNAME("SpatialUpscaler"), SNAME("destination"), v, 0) : texture_storage->render_target_get_rd_texture_slice(render_target, v);
 
 				spatial_upscaler->process(rb, source_texture, dest_texture);
 			}
-		} else {
+		}
+
+		if (!spatial_upscaler || copy_upscaled) {
 			// If no spatial upscaler is set, we are using bilinear or nearest filtering for scaling.
 			// This is only necessary if screen-space antialiasing is active, otherwise this happens automatically during tonemapping.
-			RID source_texture = rb->get_texture(use_smaa ? SNAME("SMAA") : SNAME("Tonemapper"), SNAME("destination"));
+			RID source_texture = copy_upscaled ? rb->get_texture(SNAME("SpatialUpscaler"), SNAME("destination")) : rb->get_texture(use_smaa ? SNAME("SMAA") : SNAME("Tonemapper"), SNAME("destination"));
 			RID dest_texture = texture_storage->render_target_get_rd_texture(render_target);
 
 			// Create an explicit pass, since the automatic pass in "framebuffer_create" can incorrectly put the texture as a resolve attachment.
@@ -884,7 +900,7 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 			pass.color_attachments.push_back(0);
 
 			RID dest_fb = FramebufferCacheRD::get_singleton()->get_cache_multipass(Vector<RID>{ dest_texture }, Vector<RD::FramebufferPass>{ pass }, rb->get_view_count());
-			copy_effects->copy_to_fb_rect(source_texture, dest_fb, Rect2i(Point2i(), rb->get_target_size()), false, false, false, false, RID(), rb->get_view_count() > 1, false, false, false, Rect2(), 1.0, scale_mode != RSE::VIEWPORT_SCALING_3D_MODE_NEAREST);
+			copy_effects->copy_to_fb_rect(source_texture, dest_fb, Rect2i(Point2i(), rb->get_target_size()), false, false, false, false, RID(), rb->get_view_count() > 1, false, srgb_target, false, Rect2(), 1.0, scale_mode != RSE::VIEWPORT_SCALING_3D_MODE_NEAREST);
 		}
 
 		if (dest_is_msaa_2d) {
@@ -963,7 +979,8 @@ void RendererSceneRenderRD::_post_process_subpass(RID p_source_texture, RID p_fr
 	tonemap.use_color_correction = false;
 	tonemap.use_1d_color_correction = false;
 	tonemap.color_correction_texture = texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE);
-	tonemap.convert_to_srgb = !using_hdr && !texture_storage->render_target_is_srgb(rb->get_render_target());
+	const bool srgb_target = texture_storage->render_target_is_srgb(rb->get_render_target()); // The hardware converts then.
+	tonemap.convert_to_srgb = !using_hdr && !srgb_target;
 
 	if (can_use_effects && p_render_data->environment.is_valid()) {
 		tonemap.use_bcs = environment_get_adjustments_enabled(p_render_data->environment);
@@ -982,7 +999,10 @@ void RendererSceneRenderRD::_post_process_subpass(RID p_source_texture, RID p_fr
 	tonemap.luminance_multiplier = rb->get_luminance_multiplier();
 	tonemap.view_count = rb->get_view_count();
 
-	if (rb->get_use_debanding() && !using_hdr) {
+	if (rb->get_use_debanding() && !using_hdr && srgb_target) {
+		WARN_PRINT_ONCE("Debanding of an XR viewport on Android has to be on in the project settings when the app starts.");
+		tonemap.debanding_mode = RendererRD::ToneMapper::TonemapSettings::DebandingMode::DEBANDING_MODE_DISABLED;
+	} else if (rb->get_use_debanding() && !using_hdr) {
 		tonemap.debanding_mode = RendererRD::ToneMapper::TonemapSettings::DebandingMode::DEBANDING_MODE_8_BIT;
 	} else {
 		tonemap.debanding_mode = RendererRD::ToneMapper::TonemapSettings::DebandingMode::DEBANDING_MODE_DISABLED;

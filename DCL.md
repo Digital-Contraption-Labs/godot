@@ -11,7 +11,7 @@ version.
 
 ## What is on `dcl/4.8`
 
-Eighteen changes of our own, and seventeen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
+Twenty-five changes of our own, and seventeen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 godotengine/godot.
 
 | Change | From | Godot has it |
@@ -34,6 +34,13 @@ godotengine/godot.
 | Mobile renderer: make pipelines ahead of time only for the kinds of view that are drawn | ours | no |
 | Mobile renderer: a setting to make pipelines in the background, without holding up the loading of a mesh | ours | no |
 | Jolt Physics: settings to split a physics step for fewer threads, and to run it on one while few bodies are awake | ours | no |
+| RenderingDevice: draw into a view in the view's own format | ours | no |
+| Mobile renderer: direct output in the target's format, with Vulkan only | ours | no |
+| Mobile renderer: compile what a headset draws with ahead of time | ours | no |
+| OpenXR on Android: antialiasing and debanding with plain sRGB images | ours | no |
+| XR: show what SMAA and FSR 1 draw | ours | no: issue 123443 is open |
+| Jolt Physics: don't stop the main thread while the worker threads are busy | ours | no |
+| OpenXR with Vulkan: submit frames and hand them over on a thread of their own | ours | no |
 | Fix foveated rendering on Steam Frame | 124811 | no: open |
 | Don't store discardable attachments in pipeline-only render passes | 125686 | no: closed, as it was written with AI |
 | Mobile: Do not give alpha scissor surfaces a blending pipeline | 125558 | yes, for 4.9 |
@@ -96,8 +103,10 @@ too, and exports the game.
 
 ## What to know
 
-- Drawing straight into the headset's image needs MSAA and no tonemapping, glow or adjustments. With them Godot's usual way is
-  used. The project setting `rendering/mobile_renderer/direct_output` turns it off.
+- Drawing straight into the headset's image needs Vulkan, MSAA, and no tonemapping, glow, adjustments or debanding. With
+  them Godot's usual way is used. The project setting `rendering/mobile_renderer/direct_output` turns it off.
+- With direct output on, debanding on Android in XR has to be on in the project settings too. Turned on by a script it does
+  nothing there, and says so.
 - Drawing opaque geometry from near to far is off until a project asks for it, with the size of a step in meters. The official
   editor does not know the setting, so it goes into `project.godot` by hand: `mobile_renderer/near_to_far_step=0.5` under
   `[rendering]`. In one game on a Steam Frame, steps of 0.25 and 1 took as long as 0.5.
@@ -105,9 +114,18 @@ too, and exports the game.
   `mobile_renderer/pipelines_in_background=true` under `[rendering]`.
 - A physics step is split for all threads until a project asks for less, in the same way: `jolt_physics_3d/limits/max_threads`
   and `jolt_physics_3d/limits/single_thread_max_active_bodies` under `[physics]`.
-- The branch was tried as a whole, on Quest 3, and with Godot's fourteen changes on a Steam Frame.
-- The branch was tried as a whole, on Quest 3, and with Godot's fourteen changes on a Steam Frame. The change to the shaders'
-  jobs came later, and was tried on a Quest 3 only.
+- With Vulkan and OpenXR a thread of its own closes each frame's commands, submits them and calls `xrEndFrame`, while the
+  thread that drew the frame goes on with the next one. On a Quest 3 this gave back 1.6 of its 11.1 ms, in a game whose
+  scripts and drawing share one thread, and the picture came no later: the runtime's prediction stayed at 35 ms. Frames with
+  composition layers or a foveated inset, or that are also shown in a window, are ended by the thread that drew them, as in
+  Godot. The project setting `xr/openxr/end_frames_on_thread` turns it off.
+- The shaders of a material that is made while the game runs are compiled on the headset, unless they are in its cache.
+  The first picture that shows it waits for that. Make such materials while a level loads.
+- The last seven changes of our own in the table were tried on a Quest 3, and on a simulated headset
+  ([Monado](https://monado.freedesktop.org) on Linux, x86-64) with Vulkan's validation layers: the mobile renderer with each
+  kind of antialiasing, scaling and post effect, and Forward+ with some. The others were tried on a Steam Frame, but for the
+  change to the shaders' jobs, which was tried on a Quest 3 only. Pipelines are made ahead of time by what both sides
+  brought: with a headset for the formats that are really drawn into, and otherwise for the kinds of view that are drawn.
 - A new Godot version gets a new branch from its stable tag. Our commits are carried over, without those Godot no longer needs:
   the table above says which those are.
 - On a Steam Frame, foveated rendering saves time only with 124811 and 125686 and the headset's own map together: the

@@ -264,12 +264,15 @@ RID RenderForwardMobile::RenderBufferDataForwardMobile::get_color_fbs(Framebuffe
 	RID vrs_texture = get_vrs_texture();
 
 	if (p_config_type == FB_CONFIG_RENDER_DIRECT) {
-		RID target = texture_storage->render_target_get_rd_texture_srgb(render_buffers->get_render_target());
+		RID render_target = render_buffers->get_render_target();
+		RID target = texture_storage->render_target_get_rd_texture_srgb(render_target);
 		ERR_FAIL_COND_V(target.is_null() || !use_msaa, RID());
 
-		bool subsampled = vrs_texture.is_valid() && texture_storage->render_target_is_subsampled_enabled(render_buffers->get_render_target());
+		// An image that isn't sRGB itself is shown as sRGB by a view, which tells the format of the image.
+		const RD::DataFormat target_format = texture_storage->render_target_is_srgb(render_target) ? RD::get_singleton()->texture_get_format(target).format : RD::DATA_FORMAT_R8G8B8A8_SRGB;
+		bool subsampled = vrs_texture.is_valid() && texture_storage->render_target_is_subsampled_enabled(render_target);
 		Vector<RID> direct_textures;
-		direct_textures.push_back(render_buffers->get_color_msaa_direct(subsampled));
+		direct_textures.push_back(render_buffers->get_color_msaa_direct(target_format, subsampled));
 		direct_textures.push_back(subsampled ? render_buffers->get_depth_msaa_subsampled() : render_buffers->get_depth_msaa());
 		if (vrs_texture.is_valid()) {
 			direct_textures.push_back(vrs_texture);
@@ -908,6 +911,11 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 		global_pipeline_data_required.color_pass_kinds |= _color_pass_kind_bit(is_multiview, rb->has_texture(RB_SCOPE_VRS, RB_TEXTURE));
 	}
 
+	// Has to be known before the first pipelines are compiled, which filling the render list does.
+	if (is_multiview) {
+		global_pipeline_data_required.use_multiview = true;
+	}
+
 	RENDER_TIMESTAMP("Setup 3D Scene");
 
 	bool has_depth_texture_override = false;
@@ -1057,7 +1065,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 
 		// Nothing for the post process to do but to convert to sRGB, which the hardware does while it writes: draw into the
 		// render target itself. Saves a 10 bit buffer, its trip to memory and back, and a pass over every pixel.
-		if (using_subpass_post_process && use_msaa && !resolve_depth_buffer && rb->get_view_count() > 1 && !rb->get_use_debanding() &&
+		if (supports_direct_output && using_subpass_post_process && use_msaa && !resolve_depth_buffer && rb->get_view_count() > 1 && !rb->get_use_debanding() &&
 				get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLED && GLOBAL_GET_CACHED(bool, "rendering/mobile_renderer/direct_output") &&
 				!texture_storage->render_target_is_using_hdr(render_target) && texture_storage->render_target_get_rd_texture_srgb(render_target).is_valid()) {
 			RID env = p_render_data->environment;
@@ -1095,8 +1103,8 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 		texture_storage->render_target_set_subsampled_allowed(render_target, using_subpass_post_process && has_vrs_texture);
 	}
 
-	if (p_render_data->scene_data->view_count > 1) {
-		global_pipeline_data_required.use_multiview = true;
+	if (rb_data.is_valid()) {
+		_add_drawn_format(framebuffer, is_multiview);
 	}
 
 	if (scene_state.used_lightmap) {
@@ -1106,7 +1114,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 	if (global_surface_data.screen_texture_used || global_surface_data.depth_texture_used) {
 		if (rb_data.is_valid()) {
 			// Just called to create the framebuffer since we know we will need it later.
-			rb_data->get_color_fbs(RenderBufferDataForwardMobile::FB_CONFIG_RENDER_PASS);
+			_add_drawn_format(rb_data->get_color_fbs(RenderBufferDataForwardMobile::FB_CONFIG_RENDER_PASS, resolve_depth_buffer && supports_depth_resolve), is_multiview);
 		}
 		global_pipeline_data_required.use_separate_post_pass = true;
 	}
@@ -3516,10 +3524,10 @@ void RenderForwardMobile::_mesh_compile_pipelines_for_surface(const SurfacePipel
 	const uint32_t hdr_start = p_global.use_ldr_render_target ? 0 : 1;
 	const uint32_t hdr_target_iterations = p_global.use_hdr_render_target ? 2 : 1;
 
-	for (uint32_t use_vrs = 0; use_vrs < 2; use_vrs++) {
-		const bool use_mono = p_global.color_pass_kinds & _color_pass_kind_bit(false, use_vrs);
-		const bool use_multiview = multiview_enabled && (p_global.color_pass_kinds & _color_pass_kind_bit(true, use_vrs));
-		if (!use_mono && !use_multiview) {
+	// With a headset, nothing is compiled for formats put together here: see below.
+	const uint32_t vrs_iterations = p_global.use_multiview ? 0 : 2;
+	for (uint32_t use_vrs = 0; use_vrs < vrs_iterations; use_vrs++) {
+		if (!(p_global.color_pass_kinds & _color_pass_kind_bit(false, use_vrs))) {
 			continue;
 		}
 
@@ -3527,29 +3535,31 @@ void RenderForwardMobile::_mesh_compile_pipelines_for_surface(const SurfacePipel
 			const uint32_t hdr_iterations = use_post_pass ? hdr_target_iterations : (hdr_start + 1);
 			for (uint32_t use_hdr = hdr_start; use_hdr < hdr_iterations; use_hdr++) {
 				const RD::DataFormat buffers_color_format = use_hdr ? RD::DATA_FORMAT_R16G16B16A16_SFLOAT : _render_buffers_get_preferred_color_format();
-				if (use_mono) {
-					pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_COLOR_PASS;
-					pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(buffers_color_format, buffers_can_be_storage, RD::TextureSamples(p_global.texture_samples), RD::TextureSamples(p_global.target_samples), use_vrs, use_post_pass, use_hdr, 1);
+				pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_COLOR_PASS;
+				pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(buffers_color_format, buffers_can_be_storage, RD::TextureSamples(p_global.texture_samples), RD::TextureSamples(p_global.target_samples), use_vrs, use_post_pass, use_hdr, 1);
+				_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+
+				if (p_global.use_lightmaps && p_surface.can_use_lightmap) {
+					pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_LIGHTMAP_COLOR_PASS;
 					_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
-
-					if (p_global.use_lightmaps && p_surface.can_use_lightmap) {
-						pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_LIGHTMAP_COLOR_PASS;
-						_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
-					}
 				}
+			}
+		}
+	}
 
-				if (use_multiview) {
-					// View count is assumed to be 2 as the configuration is dependent on the viewport. It's likely a safe assumption for stereo rendering.
-					const uint32_t view_count = 2;
-					pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_COLOR_PASS_MULTIVIEW;
-					pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(buffers_color_format, buffers_can_be_storage, RD::TextureSamples(p_global.texture_samples), RD::TextureSamples(p_global.target_samples), use_vrs, use_post_pass, use_hdr, view_count);
-					_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+	if (multiview_enabled) {
+		// What the headset and the SubViewports next to it really draw into, seen in their first frame before anything is drawn.
+		// Any other format would only be a guess at what the XR runtime hands over, and its pipelines would never be used.
+		const uint32_t format_count = drawn_format_count.get();
+		for (uint32_t i = 0; i < format_count; i++) {
+			const bool multiview = drawn_formats[i].multiview;
+			pipeline_key.version = multiview ? SceneShaderForwardMobile::SHADER_VERSION_COLOR_PASS_MULTIVIEW : SceneShaderForwardMobile::SHADER_VERSION_COLOR_PASS;
+			pipeline_key.framebuffer_format_id = drawn_formats[i].id;
+			_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
 
-					if (p_global.use_lightmaps && p_surface.can_use_lightmap) {
-						pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_LIGHTMAP_COLOR_PASS_MULTIVIEW;
-						_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
-					}
-				}
+			if (p_global.use_lightmaps && p_surface.can_use_lightmap) {
+				pipeline_key.version = multiview ? SceneShaderForwardMobile::SHADER_VERSION_LIGHTMAP_COLOR_PASS_MULTIVIEW : SceneShaderForwardMobile::SHADER_VERSION_LIGHTMAP_COLOR_PASS;
+				_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
 			}
 		}
 	}
@@ -3612,8 +3622,27 @@ void RenderForwardMobile::_update_dirty_geometry_instances() {
 	_update_dirty_geometry_pipelines();
 }
 
+void RenderForwardMobile::_add_drawn_format(RID p_framebuffer, bool p_multiview) {
+	const RD::FramebufferFormatID format = RD::get_singleton()->framebuffer_get_format(p_framebuffer);
+	const uint32_t count = drawn_format_count.get();
+	if (format == RD::INVALID_FORMAT_ID || count == MAX_DRAWN_FORMATS) {
+		return;
+	}
+
+	for (uint32_t i = 0; i < count; i++) {
+		if (drawn_formats[i].id == format) {
+			return; // A format is of one view or of several, never both.
+		}
+	}
+
+	drawn_formats[count].id = format;
+	drawn_formats[count].multiview = p_multiview;
+	drawn_format_count.set(count + 1);
+}
+
 void RenderForwardMobile::_update_dirty_geometry_pipelines() {
-	if (global_pipeline_data_required.key != global_pipeline_data_compiled.key) {
+	const bool new_drawn_formats = global_pipeline_data_required.use_multiview && drawn_formats_compiled != drawn_format_count.get();
+	if (global_pipeline_data_required.key != global_pipeline_data_compiled.key || new_drawn_formats) {
 		// Go through the entire list of surfaces and compile pipelines for everything again.
 		for (GeometryInstanceSurfaceDataCache &surface_cache : geometry_surface_compilation_all_list) {
 			_mesh_generate_all_pipelines_for_surface_cache(&surface_cache, global_pipeline_data_required);
@@ -3625,6 +3654,7 @@ void RenderForwardMobile::_update_dirty_geometry_pipelines() {
 		}
 
 		global_pipeline_data_compiled.key = global_pipeline_data_required.key;
+		drawn_formats_compiled = drawn_format_count.get();
 	} else {
 		// Compile pipelines only for the dirty list.
 		if (!geometry_surface_compilation_dirty_list.first()) {
@@ -3709,6 +3739,9 @@ void RenderForwardMobile::_update_shader_quality_settings() {
 
 RenderForwardMobile::RenderForwardMobile() {
 	singleton = this;
+
+	// Not tried with Direct3D 12 and Metal, which resolve an sRGB image by rules of their own.
+	supports_direct_output = RD::get_singleton()->get_device_api_name() == "Vulkan";
 
 	disable_ubershaders = RD::get_singleton()->get_driver_workarounds().disable_ubershaders;
 	if (disable_ubershaders) {
