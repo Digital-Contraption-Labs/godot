@@ -38,15 +38,12 @@
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/os/memory.h"
+#include "core/os/os.h"
 #include "core/profiling/profiling.h"
 #include "core/version.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/rendering/rendering_server_globals.h"
-
-#ifdef ANDROID_ENABLED
-#include "core/os/os.h"
-#endif
 
 #include "openxr_platform_inc.h" // IWYU pragma: keep.
 
