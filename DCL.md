@@ -119,6 +119,11 @@ too, and exports the game.
   scripts and drawing share one thread, and the picture came no later: the runtime's prediction stayed at 35 ms. Frames with
   composition layers or a foveated inset, or that are also shown in a window, are ended by the thread that drew them, as in
   Godot. The project setting `xr/openxr/end_frames_on_thread` turns it off.
+- On a Steam Frame, turn that thread off if the game already draws on a thread of its own
+  (`rendering/driver/threads/thread_model` at 2): `openxr/end_frames_on_thread.steam_frame=false` under `[xr]`, for an export
+  preset with the custom feature `steam_frame`. In a fight in one game at 144 Hz, two runs each, the headset showed 3.8% and
+  2.3% of the pictures twice with it, and 0.6% and 0.7% without. The graphics chip took 4.06 and 3.98 ms. It was not tried
+  there in a game whose scripts and drawing share one thread, which is what it was made for.
 - The shaders of a material that is made while the game runs are compiled on the headset, unless they are in its cache.
   The first picture that shows it waits for that. Make such materials while a level loads.
 - The last seven changes of our own in the table were tried on a Quest 3, and on a simulated headset
