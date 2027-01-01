@@ -11,7 +11,7 @@ version.
 
 ## What is on `dcl/4.8`
 
-Twenty-five changes of our own, and seventeen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
+Twenty-six changes of our own, and seventeen of Godot's that `4.8-stable` does not have. The numbers are pull requests of
 godotengine/godot.
 
 | Change | From | Godot has it |
@@ -41,6 +41,7 @@ godotengine/godot.
 | XR: show what SMAA and FSR 1 draw | ours | no: issue 123443 is open |
 | Jolt Physics: don't stop the main thread while the worker threads are busy | ours | no |
 | OpenXR with Vulkan: submit frames and hand them over on a thread of their own | ours | no |
+| OpenXR: a least size for the picture with dynamic resolution | ours | no |
 | Fix foveated rendering on Steam Frame | 124811 | no: open |
 | Don't store discardable attachments in pipeline-only render passes | 125686 | no: closed, as it was written with AI |
 | Mobile: Do not give alpha scissor surfaces a blending pipeline | 125558 | yes, for 4.9 |
@@ -119,6 +120,13 @@ too, and exports the game.
   scripts and drawing share one thread, and the picture came no later: the runtime's prediction stayed at 35 ms. Frames with
   composition layers or a foveated inset, or that are also shown in a window, are ended by the thread that drew them, as in
   Godot. The project setting `xr/openxr/end_frames_on_thread` turns it off.
+- A headset with dynamic resolution lowers the picture's resolution after frames that came late for any reason, also when
+  only the processor was busy. On a Quest 3, two seconds of slow frames while a level loads are enough for half the
+  recommended width and height, and text cannot be read then. `xr/openxr/minimum_render_region_scale` is the least that is
+  drawn, as a part of what the game asked for in each direction: 0.8 until a project says otherwise, 1 for always all of it,
+  and 0 for whatever the headset wants, as in Godot. The official editor does not know the setting either:
+  `openxr/minimum_render_region_scale=0.9` under `[xr]`. With a higher one, a scene that really is too much for the graphics
+  chip misses frames instead of getting softer.
 - The shaders of a material that is made while the game runs are compiled on the headset, unless they are in its cache.
   The first picture that shows it waits for that. Make such materials while a level loads.
 - The last seven changes of our own in the table were tried on a Quest 3, and on a simulated headset

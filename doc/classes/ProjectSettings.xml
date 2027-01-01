@@ -3751,6 +3751,9 @@
 			If [code]true[/code] and foveation is also enabled, subsampled images will be used on Vulkan. This can improve the performance gain from foveated rendering, especially when using high foveation levels.
 			[b]Note:[/b] Using subsampled images is incompatible with many screen-space rendering features or post-processing effects like FXAA or glow. If any such effects are enabled, subsampled images will automatically be disabled and a warning shown in the log.
 		</member>
+		<member name="xr/openxr/minimum_render_region_scale" type="float" setter="" getter="" default="0.8">
+			The smallest part of the render target that is drawn when the OpenXR runtime asks for less, in each direction. Runtimes with dynamic resolution do that after late frames, also when only the CPU was busy, such as while a level loads. [code]1.0[/code] always draws all of it, and [code]0.0[/code] accepts any size. Render regions that don't begin at [code](0, 0)[/code] are left as they are.
+		</member>
 		<member name="xr/openxr/reference_space" type="int" setter="" getter="" default="&quot;1&quot;">
 			Specify the default reference space.
 		</member>

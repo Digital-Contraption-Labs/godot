@@ -3343,6 +3343,15 @@ Rect2i OpenXRAPI::get_combined_render_region() {
 	if (region == Rect2i()) {
 		return maximum_region;
 	}
+
+	// A runtime with dynamic resolution asks for less after frames that came late for any reason, also where the
+	// graphics chip had nothing to do with it. While a level loads that can be a fifth of the pixels.
+	// A region that begins elsewhere is not one of those, but a part of the picture that somebody chose.
+	if (region.position == Point2i()) {
+		const real_t minimum_scale = CLAMP(GLOBAL_GET_CACHED(real_t, "xr/openxr/minimum_render_region_scale"), 0.0, 1.0);
+		region.size = region.size.max(Size2i((Size2(maximum) * minimum_scale).ceil()));
+	}
+
 	return region.intersection(maximum_region);
 }
 
