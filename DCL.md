@@ -120,6 +120,8 @@ too, and exports the game.
   scripts and drawing share one thread, and the picture came no later: the runtime's prediction stayed at 35 ms. Frames with
   composition layers or a foveated inset, or that are also shown in a window, are ended by the thread that drew them, as in
   Godot. The project setting `xr/openxr/end_frames_on_thread` turns it off.
+- The shaders of a material that is made while the game runs are compiled on the headset, unless they are in its cache.
+  The first picture that shows it waits for that. Make such materials while a level loads.
 - A headset with dynamic resolution lowers the picture's resolution after frames that came late for any reason, also when
   only the processor was busy. On a Quest 3, two seconds of slow frames while a level loads are enough for half the
   recommended width and height, and text cannot be read then. `xr/openxr/minimum_render_region_scale` is the least that is
@@ -127,8 +129,10 @@ too, and exports the game.
   and 0 for whatever the headset wants, as in Godot. The official editor does not know the setting either:
   `openxr/minimum_render_region_scale=0.9` under `[xr]`. With a higher one, a scene that really is too much for the graphics
   chip misses frames instead of getting softer.
-- The shaders of a material that is made while the game runs are compiled on the headset, unless they are in its cache.
-  The first picture that shows it waits for that. Make such materials while a level loads.
+- That least size counts where the vendors plugin sets the picture's size by `XR_META_recommended_layer_resolution`: on a Quest,
+  and with SteamVR, so on a Steam Frame and on PC headsets too. Android XR changes the recommended size itself, and is left as
+  it was. A game can set another value for each platform with a feature tag (`openxr/minimum_render_region_scale.android`), or
+  while it runs: `ProjectSettings.set_setting("xr/openxr/minimum_render_region_scale", 0.9)`.
 - The last seven changes of our own in the table were tried on a Quest 3, and on a simulated headset
   ([Monado](https://monado.freedesktop.org) on Linux, x86-64) with Vulkan's validation layers: the mobile renderer with each
   kind of antialiasing, scaling and post effect, and Forward+ with some. The others were tried on a Steam Frame, but for the

@@ -2897,7 +2897,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "xr/openxr/foveation_level", PROPERTY_HINT_ENUM, "Off,Low,Medium,High"), "0");
 	GLOBAL_DEF_BASIC("xr/openxr/foveation_dynamic", false);
 	GLOBAL_DEF("xr/openxr/end_frames_on_thread", true);
-	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "xr/openxr/minimum_render_region_scale", PROPERTY_HINT_RANGE, "0,1,0.01"), 0.8);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "xr/openxr/minimum_render_region_scale", PROPERTY_HINT_RANGE, "0,1,0.01"), 0.8);
 	GLOBAL_DEF_BASIC("xr/openxr/foveation_eye_tracked", true);
 	GLOBAL_DEF_BASIC("xr/openxr/foveation_with_subsampled_images", true);
 	GLOBAL_DEF_BASIC("xr/openxr/create_default_foveated_inset_viewport", true);

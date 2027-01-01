@@ -3752,7 +3752,18 @@
 			[b]Note:[/b] Using subsampled images is incompatible with many screen-space rendering features or post-processing effects like FXAA or glow. If any such effects are enabled, subsampled images will automatically be disabled and a warning shown in the log.
 		</member>
 		<member name="xr/openxr/minimum_render_region_scale" type="float" setter="" getter="" default="0.8">
-			The smallest part of the render target that is drawn when the OpenXR runtime asks for less, in each direction. Runtimes with dynamic resolution do that after late frames, also when only the CPU was busy, such as while a level loads. [code]1.0[/code] always draws all of it, and [code]0.0[/code] accepts any size. Render regions that don't begin at [code](0, 0)[/code] are left as they are.
+			The smallest part of the render target that is drawn when the OpenXR runtime asks for less, in each direction. Runtimes with dynamic resolution do that after late frames, also when only the CPU was busy, such as while a level loads. [code]1.0[/code] always draws all of it, and [code]0.0[/code] accepts any size.
+			This limits what is set with [method OpenXRAPIExtension.set_render_region], which the OpenXR vendors plugin calls where the runtime has [code]XR_META_recommended_layer_resolution[/code], such as on Meta Quest and with SteamVR. Render regions that don't begin at [code](0, 0)[/code] are left as they are. It has no effect with other runtimes, nor on Android XR, where the runtime changes the size of the render target itself.
+			The value can differ by platform with feature tags, and can be changed while the project runs, from the next frame on:
+			[codeblocks]
+			[gdscript]
+			ProjectSettings.set_setting("xr/openxr/minimum_render_region_scale", 0.9)
+			[/gdscript]
+			[csharp]
+			ProjectSettings.SetSetting("xr/openxr/minimum_render_region_scale", 0.9);
+			[/csharp]
+			[/codeblocks]
+			[b]Note:[/b] If the project overrides this setting with a feature tag, change the overriding setting instead, such as [code]xr/openxr/minimum_render_region_scale.android[/code].
 		</member>
 		<member name="xr/openxr/reference_space" type="int" setter="" getter="" default="&quot;1&quot;">
 			Specify the default reference space.

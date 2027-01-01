@@ -307,6 +307,7 @@
 			<param index="0" name="render_region" type="Rect2i" />
 			<description>
 				Sets the render region to [param render_region], overriding the normal render target's rect.
+				[b]Note:[/b] A region that begins at [code](0, 0)[/code] is made at least as large as [member ProjectSettings.xr/openxr/minimum_render_region_scale] asks for.
 			</description>
 		</method>
 		<method name="set_velocity_depth_texture">
